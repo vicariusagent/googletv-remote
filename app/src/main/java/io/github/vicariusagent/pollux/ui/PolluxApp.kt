@@ -251,6 +251,7 @@ fun PolluxApp() {
 
 @Composable
 private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<ShortcutSlot>, navigationMode: String, onFind: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val connection by remoteProvider.connectionState.collectAsState()
     val connected = connection is TvConnectionState.Connected
