@@ -1052,13 +1052,14 @@ private fun ShortcutEditor(slot: ShortcutSlot, onDismiss: () -> Unit, onSave: (S
     var name by remember(slot) { mutableStateOf(slot.name) }
     var tap by remember(slot) { mutableStateOf(if (slot.tap.startsWith("App:")) "Custom app" else slot.tap) }
     var hold by remember(slot) { mutableStateOf(if (slot.hold.startsWith("App:")) "Custom app" else slot.hold) }
-    var packageName by remember(slot) {
-        mutableStateOf(
-            listOf(slot.tap, slot.hold).firstOrNull { it.startsWith("App:") }?.removePrefix("App:").orEmpty()
-        )
+    var tapPackageName by remember(slot) {
+        mutableStateOf(slot.tap.removePrefix("App:").takeIf { slot.tap.startsWith("App:") }.orEmpty())
     }
-    fun resolve(action: String): String {
-        val candidate = packageName.trim()
+    var holdPackageName by remember(slot) {
+        mutableStateOf(slot.hold.removePrefix("App:").takeIf { slot.hold.startsWith("App:") }.orEmpty())
+    }
+    fun resolve(action: String, rawPackageName: String): String {
+        val candidate = rawPackageName.trim()
         val validPackage = candidate.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))
         return when {
             action != "Custom app" -> action
@@ -1083,6 +1084,15 @@ private fun ShortcutEditor(slot: ShortcutSlot, onDismiss: () -> Unit, onSave: (S
                         Spacer(Modifier.width(6.dp)); Text(action)
                     }
                 }
+                if (tap == "Custom app") {
+                    OutlinedTextField(
+                        value = tapPackageName,
+                        onValueChange = { tapPackageName = it.trim() },
+                        label = { Text("Tap app package ID") },
+                        placeholder = { Text("com.example.tvapp") },
+                        singleLine = true
+                    )
+                }
                 Text("Long-press action", fontWeight = FontWeight.SemiBold)
                 actions.forEach { action ->
                     TextButton(onClick = { hold = action }) {
@@ -1090,17 +1100,25 @@ private fun ShortcutEditor(slot: ShortcutSlot, onDismiss: () -> Unit, onSave: (S
                         Spacer(Modifier.width(6.dp)); Text(action)
                     }
                 }
-                OutlinedTextField(
-                    value = packageName,
-                    onValueChange = { packageName = it.trim() },
-                    label = { Text("Custom app package ID") },
-                    placeholder = { Text("com.example.tvapp") },
-                    singleLine = true
-                )
+                if (hold == "Custom app") {
+                    OutlinedTextField(
+                        value = holdPackageName,
+                        onValueChange = { holdPackageName = it.trim() },
+                        label = { Text("Long-press app package ID") },
+                        placeholder = { Text("com.example.tvapp") },
+                        singleLine = true
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name.ifBlank { slot.name }, resolve(tap), resolve(hold)) }) { Text("Save") }
+            TextButton(onClick = {
+                onSave(
+                    name.ifBlank { slot.name },
+                    resolve(tap, tapPackageName),
+                    resolve(hold, holdPackageName)
+                )
+            }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
