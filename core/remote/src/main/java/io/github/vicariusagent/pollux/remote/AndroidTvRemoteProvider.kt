@@ -9,6 +9,8 @@ import io.github.vicariusagent.pollux.remote.protocol.ConnectionStatus
 import io.github.vicariusagent.pollux.remote.protocol.IRemoteController
 import io.github.vicariusagent.pollux.remote.protocol.RemoteKey
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Adapts the Android TV Remote v2 client to Pollux's capability-oriented provider API. */
 class AndroidTvRemoteProvider(
@@ -30,6 +33,9 @@ class AndroidTvRemoteProvider(
 
     @Volatile
     private var activeDevice: PolluxDevice? = null
+    private var reconnectJob: Job? = null
+    @Volatile
+    private var pairingAttemptActive = false
 
     init {
         scope.launch {
@@ -39,9 +45,14 @@ class AndroidTvRemoteProvider(
                     ConnectionStatus.Disconnected -> TvConnectionState.Disconnected
                     is ConnectionStatus.Connecting -> device?.let { TvConnectionState.Connecting(it) }
                         ?: TvConnectionState.Disconnected
-                    is ConnectionStatus.NeedsPairing -> device?.let { TvConnectionState.Pairing(it) }
-                        ?: TvConnectionState.Disconnected
+                    is ConnectionStatus.NeedsPairing -> {
+                        pairingAttemptActive = true
+                        reconnectJob?.cancel()
+                        device?.let { TvConnectionState.Pairing(it) } ?: TvConnectionState.Disconnected
+                    }
                     is ConnectionStatus.Connected -> {
+                        pairingAttemptActive = false
+                        reconnectJob?.cancel()
                         val connected = device?.copy(name = status.deviceName) ?: PolluxDevice(
                             id = status.host,
                             name = status.deviceName,
@@ -51,7 +62,10 @@ class AndroidTvRemoteProvider(
                         activeDevice = connected
                         TvConnectionState.Connected(connected)
                     }
-                    is ConnectionStatus.Error -> TvConnectionState.Failed(status.message)
+                    is ConnectionStatus.Error -> {
+                        if (!pairingAttemptActive && device != null) scheduleReconnect(device)
+                        TvConnectionState.Failed(status.message)
+                    }
                 }
             }
         }
@@ -72,8 +86,40 @@ class AndroidTvRemoteProvider(
 
     override suspend fun discover(): List<PolluxDevice> = AndroidTvDiscovery(appContext).discover()
 
+    private fun scheduleReconnect(device: PolluxDevice) {
+        if (reconnectJob?.isActive == true) return
+        val host = device.address ?: return
+        reconnectJob = scope.launch {
+            var attempt = 0
+            while (activeDevice?.id == device.id && attempt < MAX_RECONNECT_ATTEMPTS) {
+                val waitMs = when (attempt) {
+                    0 -> 2_000L
+                    1 -> 5_000L
+                    2 -> 10_000L
+                    else -> 30_000L
+                }
+                delay(waitMs)
+                if (activeDevice?.id != device.id || pairingAttemptActive) break
+                runCatching { client.connect(host) }
+                withTimeoutOrNull(RECONNECT_ATTEMPT_TIMEOUT_MS) {
+                    client.status.first {
+                        it is ConnectionStatus.Connected ||
+                            it is ConnectionStatus.Error ||
+                            it is ConnectionStatus.NeedsPairing
+                    }
+                }
+                if (client.status.value is ConnectionStatus.Connected ||
+                    client.status.value is ConnectionStatus.NeedsPairing
+                ) break
+                attempt++
+            }
+        }
+    }
+
     override suspend fun connect(device: PolluxDevice) {
         val host = device.address ?: throw IllegalArgumentException("The selected TV has no network address")
+        reconnectJob?.cancel()
+        pairingAttemptActive = false
         activeDevice = device
         preferences.edit()
             .putString("last_host", host)
@@ -86,6 +132,8 @@ class AndroidTvRemoteProvider(
 
     override suspend fun pair(device: PolluxDevice, pin: String) {
         val host = device.address ?: throw IllegalArgumentException("The selected TV has no network address")
+        pairingAttemptActive = true
+        reconnectJob?.cancel()
         activeDevice = device
         if (client.status.value !is ConnectionStatus.NeedsPairing) {
             client.connect(host)
@@ -140,6 +188,8 @@ class AndroidTvRemoteProvider(
     }
 
     override suspend fun disconnect() {
+        reconnectJob?.cancel()
+        pairingAttemptActive = false
         client.disconnect()
         preferences.edit().remove("last_host").remove("last_name").remove("last_id").apply()
         activeDevice = null
@@ -149,5 +199,7 @@ class AndroidTvRemoteProvider(
     private companion object {
         const val PAIRING_READY_TIMEOUT_MS = 12_000L
         const val CONNECTION_TIMEOUT_MS = 20_000L
+        const val MAX_RECONNECT_ATTEMPTS = 8
+        const val RECONNECT_ATTEMPT_TIMEOUT_MS = 15_000L
     }
 }

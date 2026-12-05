@@ -7,6 +7,7 @@ import io.github.vicariusagent.pollux.floating.FloatingRemoteService
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,8 @@ import androidx.compose.material.icons.outlined.VolumeDown
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
@@ -79,6 +82,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -102,8 +106,12 @@ fun PolluxApp() {
         onDispose { castProvider.release() }
     }
     var destination by remember { mutableStateOf(Destination.Remote) }
-    var themeMode by remember { mutableStateOf(ThemeMode.System) }
-    var navigationMode by remember { mutableStateOf("Choose for me") }
+    var themeMode by remember {
+        mutableStateOf(runCatching { ThemeMode.valueOf(context.getSharedPreferences("pollux_settings", android.content.Context.MODE_PRIVATE).getString("theme", "System") ?: "System") }.getOrDefault(ThemeMode.System))
+    }
+    var navigationMode by remember {
+        mutableStateOf(context.getSharedPreferences("pollux_settings", android.content.Context.MODE_PRIVATE).getString("navigation", "Choose for me") ?: "Choose for me")
+    }
     val slots = remember {
         val loaded = mutableStateListOf<ShortcutSlot>()
         val saved = context.getSharedPreferences("pollux_remote_layout", android.content.Context.MODE_PRIVATE)
@@ -170,7 +178,7 @@ fun PolluxApp() {
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (destination) {
-                    Destination.Remote -> RemoteScreen(remoteProvider, slots) { destination = Destination.Devices }
+                    Destination.Remote -> RemoteScreen(remoteProvider, slots, navigationMode) { destination = Destination.Devices }
                     Destination.Devices -> DevicesScreen(remoteProvider, castProvider)
                     Destination.Apps -> AppsScreen()
                     Destination.Customise -> CustomiseScreen(
@@ -194,7 +202,13 @@ fun PolluxApp() {
                         }
                     )
                     Destination.Settings -> SettingsScreen(
-                        themeMode, { themeMode = it }, navigationMode, { navigationMode = it }
+                        themeMode, {
+                            themeMode = it
+                            context.getSharedPreferences("pollux_settings", android.content.Context.MODE_PRIVATE).edit().putString("theme", it.name).apply()
+                        }, navigationMode, {
+                            navigationMode = it
+                            context.getSharedPreferences("pollux_settings", android.content.Context.MODE_PRIVATE).edit().putString("navigation", it).apply()
+                        }
                     )
                 }
             }
@@ -214,7 +228,7 @@ fun PolluxApp() {
 }
 
 @Composable
-private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<ShortcutSlot>, onFind: () -> Unit) {
+private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<ShortcutSlot>, navigationMode: String, onFind: () -> Unit) {
     val scope = rememberCoroutineScope()
     val connection by remoteProvider.connectionState.collectAsState()
     val connected = connection is TvConnectionState.Connected
@@ -232,6 +246,9 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
             "Volume Up" -> scope.launch { remoteProvider.send(RemoteCommand.VOLUME_UP) }
             "Volume Down" -> scope.launch { remoteProvider.send(RemoteCommand.VOLUME_DOWN) }
             "Mute" -> scope.launch { remoteProvider.send(RemoteCommand.MUTE) }
+            "Power" -> scope.launch { remoteProvider.send(RemoteCommand.POWER) }
+            "Rewind" -> scope.launch { remoteProvider.send(RemoteCommand.REWIND) }
+            "Fast forward" -> scope.launch { remoteProvider.send(RemoteCommand.FAST_FORWARD) }
             else -> if (action.startsWith("App:")) scope.launch {
                 remoteProvider.launchApp(action.removePrefix("App:"))
             }
@@ -297,9 +314,18 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        item {
-            DpadPreview(enabled = connected) { command ->
-                scope.launch { remoteProvider.send(command) }
+        if (navigationMode == "Choose for me" || navigationMode == "D-pad" || navigationMode == "Hybrid") {
+            item {
+                DpadPreview(enabled = connected) { command ->
+                    scope.launch { remoteProvider.send(command) }
+                }
+            }
+        }
+        if (navigationMode == "Touchpad" || navigationMode == "Hybrid") {
+            item {
+                Touchpad(enabled = connected) { command ->
+                    scope.launch { remoteProvider.send(command) }
+                }
             }
         }
         item {
@@ -361,6 +387,47 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
                 TextButton(onClick = { keyboardOpen = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun Touchpad(enabled: Boolean, onCommand: (RemoteCommand) -> Unit) {
+    val density = LocalDensity.current
+    val threshold = with(density) { 42.dp.toPx() }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .clickable(enabled = enabled) { onCommand(RemoteCommand.SELECT) }
+            .pointerInput(enabled, threshold) {
+                var accumulatedX = 0f
+                var accumulatedY = 0f
+                detectDragGestures(
+                    onDragStart = { accumulatedX = 0f; accumulatedY = 0f }
+                ) { change, dragAmount ->
+                    change.consume()
+                    accumulatedX += dragAmount.x
+                    accumulatedY += dragAmount.y
+                    if (abs(accumulatedX) >= threshold) {
+                        onCommand(if (accumulatedX > 0) RemoteCommand.RIGHT else RemoteCommand.LEFT)
+                        accumulatedX = 0f
+                    }
+                    if (abs(accumulatedY) >= threshold) {
+                        onCommand(if (accumulatedY > 0) RemoteCommand.DOWN else RemoteCommand.UP)
+                        accumulatedY = 0f
+                    }
+                }
+            },
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Outlined.Tune, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Touchpad", style = MaterialTheme.typography.titleMedium)
+                Text("Swipe to navigate · Tap to select", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -650,7 +717,7 @@ private fun CustomiseScreen(
 
 @Composable
 private fun ShortcutEditor(slot: ShortcutSlot, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
-    val actions = listOf("Not assigned", "YouTube", "Netflix", "Prime Video", "Home", "Back", "Play / Pause", "Volume Up", "Volume Down", "Mute", "Custom app")
+    val actions = listOf("Not assigned", "YouTube", "Netflix", "Prime Video", "Home", "Back", "Power", "Play / Pause", "Rewind", "Fast forward", "Volume Up", "Volume Down", "Mute", "Custom app")
     var name by remember(slot) { mutableStateOf(slot.name) }
     var tap by remember(slot) { mutableStateOf(if (slot.tap.startsWith("App:")) "Custom app" else slot.tap) }
     var hold by remember(slot) { mutableStateOf(if (slot.hold.startsWith("App:")) "Custom app" else slot.hold) }

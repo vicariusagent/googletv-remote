@@ -11,8 +11,8 @@
 - Material You dynamic colour where supported.
 - Fully customisable remote buttons and layouts, with locally saved shortcuts, custom app package IDs, tap/long-press actions, reordering and removal.
 - App shortcuts on dedicated buttons and long-press actions.
-- Automatic navigation choice, with D-pad, touchpad and hybrid options.
-- Automatic reconnection and remembered devices.
+- Navigation choice: D-pad, swipe touchpad, hybrid or automatic default.
+- Remembered TV and bounded automatic reconnection retries.
 - Floating Remote is a first-release requirement.
 - Google Cast media controls developed alongside Android TV remote control.
 - Local-first: no Pollux account, backend, ads, subscription or cloud service planned.
