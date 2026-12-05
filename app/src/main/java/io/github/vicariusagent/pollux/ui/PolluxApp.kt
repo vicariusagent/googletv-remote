@@ -291,18 +291,33 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
                             throw IllegalStateException("Could not initialise the microphone.")
                         }
                         recorder.startRecording()
-                        val buffer = ByteArray(maxOf(minimum, 20 * 1024))
+                        val buffer = ByteArray(maxOf(minimum, 4 * 1024))
+                        val packet = ByteArray(20 * 1024)
+                        var packetSize = 0
                         while (currentCoroutineContext().isActive) {
                             val count = recorder.read(
                                 buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING
                             )
                             if (count > 0) {
-                                remoteProvider.sendVoice(buffer.copyOf(count), count)
+                                var offset = 0
+                                while (offset < count) {
+                                    val copied = minOf(packet.size - packetSize, count - offset)
+                                    System.arraycopy(buffer, offset, packet, packetSize, copied)
+                                    packetSize += copied
+                                    offset += copied
+                                    if (packetSize == packet.size) {
+                                        remoteProvider.sendVoice(packet.copyOf(), packetSize)
+                                        packetSize = 0
+                                    }
+                                }
                             } else if (count < 0) {
                                 throw IllegalStateException("Microphone capture failed (code $count).")
                             } else {
                                 delay(10)
                             }
+                        }
+                        if (packetSize > 0) {
+                            remoteProvider.sendVoice(packet.copyOf(packetSize), packetSize)
                         }
                     } finally {
                         runCatching {
