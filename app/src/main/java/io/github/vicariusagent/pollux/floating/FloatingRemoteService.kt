@@ -203,6 +203,7 @@ class FloatingRemoteService : Service() {
             }
             val params = layoutParams ?: return
             windowManager.addView(panel, params)
+            renderConnectionState(RemoteRuntime.get(applicationContext).connectionState.value)
         } catch (_: Exception) {
             overlay = null
             stopSelf()
@@ -323,22 +324,24 @@ class FloatingRemoteService : Service() {
     private fun smallButton(label: String, action: () -> Unit): Button =
         button(label, onClick = action, trackRemote = false)
 
+    private fun renderConnectionState(state: TvConnectionState) {
+        val connected = state is TvConnectionState.Connected
+        statusText?.text = when (state) {
+            is TvConnectionState.Connected -> "Connected · ${state.device.name}"
+            is TvConnectionState.Connecting -> "Connecting to ${state.device.name}…"
+            is TvConnectionState.Pairing -> "Pairing with ${state.device.name}"
+            is TvConnectionState.Failed -> state.reason
+            TvConnectionState.Disconnected -> "Not connected · open Pollux to connect"
+            TvConnectionState.Discovering -> "Searching for TVs…"
+        }
+        remoteButtons.forEach { it.isEnabled = connected }
+    }
+
     private fun observeConnection() {
         connectionObserver?.cancel()
         val provider = RemoteRuntime.get(applicationContext)
         connectionObserver = serviceScope.launch(Dispatchers.Main.immediate) {
-            provider.connectionState.collect { state ->
-                val connected = state is TvConnectionState.Connected
-                statusText?.text = when (state) {
-                    is TvConnectionState.Connected -> "Connected · ${state.device.name}"
-                    is TvConnectionState.Connecting -> "Connecting to ${state.device.name}…"
-                    is TvConnectionState.Pairing -> "Pairing with ${state.device.name}"
-                    is TvConnectionState.Failed -> state.reason
-                    TvConnectionState.Disconnected -> "Not connected · open Pollux to connect"
-                    TvConnectionState.Discovering -> "Searching for TVs…"
-                }
-                remoteButtons.forEach { it.isEnabled = connected }
-            }
+            provider.connectionState.collect(::renderConnectionState)
         }
     }
 
