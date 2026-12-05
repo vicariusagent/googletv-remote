@@ -39,7 +39,7 @@ See [the tested-device matrix](docs/TESTED_DEVICES.md) for physical test results
 - JDK 17
 - Android Gradle Plugin 9.4.1 and Gradle 9.8.1
 
-Open the repository in Android Studio and sync the Gradle project. A Gradle wrapper and the first manual-only GitHub Actions workflow will be added as the build setup is completed.
+Open the repository in Android Studio and sync the Gradle project with ./gradlew. The Gradle wrapper is checked in. A manual-only GitHub Actions workflow will be added after the initial implementation is ready.
 
 ## Build plan
 

@@ -9,7 +9,7 @@ Thanks for your interest in Pollux. The project is in early implementation, and 
 - Android Gradle Plugin 9.4.1 / Gradle 9.8.1
 - Kotlin 2.5.0
 
-Open the repository in Android Studio and sync the Gradle project. The Gradle wrapper and first manual-only CI workflow will be added as the build setup is completed.
+Open the repository in Android Studio and sync the Gradle project with ./gradlew. The Gradle wrapper is checked in. The first manual-only CI workflow will be added after the initial implementation is ready.
 
 ## Project principles
 
