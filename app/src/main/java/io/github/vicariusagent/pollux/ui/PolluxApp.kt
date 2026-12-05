@@ -97,6 +97,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -349,6 +350,12 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
         remoteProvider.endVoice()
         voiceRecording = false
         voiceJob = null
+    }
+
+    LaunchedEffect(remoteProvider) {
+        remoteProvider.voiceEnded.collect {
+            stopVoiceCapture()
+        }
     }
 
     fun dispatchShortcut(action: String) {
