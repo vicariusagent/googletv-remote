@@ -20,5 +20,6 @@ interface TvRemoteProvider {
     suspend fun connect(device: PolluxDevice)
     suspend fun send(command: RemoteCommand)
     suspend fun sendText(text: String)
+    suspend fun launchApp(appIdOrUrl: String)
     suspend fun disconnect()
 }

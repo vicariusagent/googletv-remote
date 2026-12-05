@@ -1,6 +1,8 @@
 package io.github.vicariusagent.pollux.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +38,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
-import io.github.vicariusagent.pollux.remote.AndroidTvDiscovery
 import io.github.vicariusagent.pollux.remote.AndroidTvRemoteProvider
 import io.github.vicariusagent.pollux.remote.TvConnectionState
 import io.github.vicariusagent.pollux.model.RemoteCommand
@@ -67,8 +68,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -99,10 +103,35 @@ fun PolluxApp() {
     var themeMode by remember { mutableStateOf(ThemeMode.System) }
     var navigationMode by remember { mutableStateOf("Choose for me") }
     val slots = remember {
-        mutableStateListOf(
-            ShortcutSlot("Shortcut 1", "YouTube", "Not assigned"),
-            ShortcutSlot("Shortcut 2", "Not assigned", "Netflix")
-        )
+        val loaded = mutableStateListOf<ShortcutSlot>()
+        val saved = context.getSharedPreferences("pollux_remote_layout", android.content.Context.MODE_PRIVATE)
+            .getString("shortcuts", null)
+        if (saved != null) {
+            runCatching {
+                val array = JSONArray(saved)
+                for (index in 0 until array.length()) {
+                    val item = array.getJSONObject(index)
+                    loaded.add(ShortcutSlot(
+                        item.optString("name", "Shortcut ${index + 1}"),
+                        item.optString("tap", "Not assigned"),
+                        item.optString("hold", "Not assigned")
+                    ))
+                }
+            }
+        }
+        if (loaded.isEmpty()) {
+            loaded.add(ShortcutSlot("YouTube", "YouTube", "Not assigned"))
+            loaded.add(ShortcutSlot("Netflix", "Netflix", "Not assigned"))
+        }
+        loaded
+    }
+    fun persistShortcuts() {
+        val array = JSONArray()
+        slots.forEach { slot ->
+            array.put(JSONObject().put("name", slot.name).put("tap", slot.tap).put("hold", slot.hold))
+        }
+        context.getSharedPreferences("pollux_remote_layout", android.content.Context.MODE_PRIVATE)
+            .edit().putString("shortcuts", array.toString()).apply()
     }
     var editing by remember { mutableStateOf<Int?>(null) }
 
@@ -139,13 +168,28 @@ fun PolluxApp() {
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (destination) {
-                    Destination.Remote -> RemoteScreen(remoteProvider) { destination = Destination.Devices }
+                    Destination.Remote -> RemoteScreen(remoteProvider, slots) { destination = Destination.Devices }
                     Destination.Devices -> DevicesScreen(remoteProvider, castProvider)
                     Destination.Apps -> AppsScreen()
                     Destination.Customise -> CustomiseScreen(
                         slots = slots,
                         onEdit = { editing = it },
-                        onAdd = { slots.add(ShortcutSlot("Shortcut ${slots.size + 1}", "Not assigned", "Not assigned")) }
+                        onMove = { index, delta ->
+                            val target = (index + delta).coerceIn(0, slots.lastIndex)
+                            if (target != index) {
+                                val moved = slots.removeAt(index)
+                                slots.add(target, moved)
+                                persistShortcuts()
+                            }
+                        },
+                        onRemove = { index ->
+                            slots.removeAt(index)
+                            persistShortcuts()
+                        },
+                        onAdd = {
+                            slots.add(ShortcutSlot("Shortcut ${slots.size + 1}", "Not assigned", "Not assigned"))
+                            persistShortcuts()
+                        }
                     )
                     Destination.Settings -> SettingsScreen(
                         themeMode, { themeMode = it }, navigationMode, { navigationMode = it }
@@ -158,8 +202,9 @@ fun PolluxApp() {
     editing?.let { index ->
         val current = slots.getOrNull(index)
         if (current != null) {
-            ShortcutEditor(current, onDismiss = { editing = null }) { tap, hold ->
-                slots[index] = current.copy(tap = tap, hold = hold)
+            ShortcutEditor(current, onDismiss = { editing = null }) { name, tap, hold ->
+                slots[index] = current.copy(name = name, tap = tap, hold = hold)
+                persistShortcuts()
                 editing = null
             }
         }
@@ -167,12 +212,29 @@ fun PolluxApp() {
 }
 
 @Composable
-private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, onFind: () -> Unit) {
+private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<ShortcutSlot>, onFind: () -> Unit) {
     val scope = rememberCoroutineScope()
     val connection by remoteProvider.connectionState.collectAsState()
     val connected = connection is TvConnectionState.Connected
     var keyboardOpen by remember { mutableStateOf(false) }
     var typedText by remember { mutableStateOf("") }
+
+    fun dispatchShortcut(action: String) {
+        when (action) {
+            "YouTube" -> scope.launch { remoteProvider.launchApp("com.google.android.youtube.tv") }
+            "Netflix" -> scope.launch { remoteProvider.launchApp("com.netflix.ninja") }
+            "Prime Video" -> scope.launch { remoteProvider.launchApp("com.amazon.amazonvideo.livingroom") }
+            "Home" -> scope.launch { remoteProvider.send(RemoteCommand.HOME) }
+            "Back" -> scope.launch { remoteProvider.send(RemoteCommand.BACK) }
+            "Play / Pause" -> scope.launch { remoteProvider.send(RemoteCommand.PLAY_PAUSE) }
+            "Volume Up" -> scope.launch { remoteProvider.send(RemoteCommand.VOLUME_UP) }
+            "Volume Down" -> scope.launch { remoteProvider.send(RemoteCommand.VOLUME_DOWN) }
+            "Mute" -> scope.launch { remoteProvider.send(RemoteCommand.MUTE) }
+            else -> if (action.startsWith("App:")) scope.launch {
+                remoteProvider.launchApp(action.removePrefix("App:"))
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -194,6 +256,32 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, onFind: () -> 
                             Icon(Icons.Outlined.Devices, null)
                             Spacer(Modifier.width(8.dp))
                             Text("Find a device")
+                        }
+                    }
+                }
+            }
+        }
+        if (slots.isNotEmpty()) {
+            item {
+                Text("Your shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    slots.forEach { slot ->
+                        Surface(
+                            modifier = Modifier.width(132.dp).combinedClickable(
+                                enabled = connected,
+                                onClick = { dispatchShortcut(slot.tap) },
+                                onLongClick = { dispatchShortcut(slot.hold) }
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(slot.name, style = MaterialTheme.typography.titleSmall)
+                                Text("Tap: ${slot.tap}", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Hold: ${slot.hold}", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -439,7 +527,18 @@ private fun DevicesScreen(
                             ?: "Choose a Cast receiver to start or resume a media session. Cast controls do not imply D-pad or Home/Back support.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    castSession?.title?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    castSession?.let { session ->
+                        session.title?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        session.subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                scope.launch { if (session.isPlaying) castProvider.pause() else castProvider.play() }
+                            }) { Text(if (session.isPlaying) "Pause" else "Play") }
+                            OutlinedButton(onClick = { scope.launch { castProvider.endSession() } }) {
+                                Text("End session")
+                            }
+                        }
+                    }
                     AndroidView(modifier = Modifier.wrapContentSize(), factory = { viewContext ->
                         MediaRouteButton(viewContext).also {
                             CastButtonFactory.setUpMediaRouteButton(viewContext, it)
@@ -507,12 +606,21 @@ private fun AppsScreen() {
 }
 
 @Composable
-private fun CustomiseScreen(slots: List<ShortcutSlot>, onEdit: (Int) -> Unit, onAdd: () -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun CustomiseScreen(
+    slots: List<ShortcutSlot>,
+    onEdit: (Int) -> Unit,
+    onMove: (Int, Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onAdd: () -> Unit
+) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         item {
             Text("Make it yours", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text("Configure a tap action and a separate long-press action for each shortcut.")
+            Text("Edit each button, choose separate tap and long-press actions, and arrange the order.")
         }
         itemsIndexed(slots) { index, slot ->
             Card(Modifier.fillMaxWidth().clickable { onEdit(index) }) {
@@ -524,6 +632,11 @@ private fun CustomiseScreen(slots: List<ShortcutSlot>, onEdit: (Int) -> Unit, on
                     Text("Tap: ${slot.tap}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Hold: ${slot.hold}", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(enabled = index > 0, onClick = { onMove(index, -1) }) { Text("Move up") }
+                        TextButton(enabled = index < slots.lastIndex, onClick = { onMove(index, 1) }) { Text("Move down") }
+                        TextButton(onClick = { onRemove(index) }) { Text("Remove") }
+                    }
                 }
             }
         }
@@ -534,15 +647,26 @@ private fun CustomiseScreen(slots: List<ShortcutSlot>, onEdit: (Int) -> Unit, on
 }
 
 @Composable
-private fun ShortcutEditor(slot: ShortcutSlot, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
-    val actions = listOf("Not assigned", "YouTube", "Netflix", "Prime Video", "Home", "Back", "Play / Pause")
-    var tap by remember(slot) { mutableStateOf(slot.tap) }
-    var hold by remember(slot) { mutableStateOf(slot.hold) }
+private fun ShortcutEditor(slot: ShortcutSlot, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
+    val actions = listOf("Not assigned", "YouTube", "Netflix", "Prime Video", "Home", "Back", "Play / Pause", "Volume Up", "Volume Down", "Mute", "Custom app")
+    var name by remember(slot) { mutableStateOf(slot.name) }
+    var tap by remember(slot) { mutableStateOf(if (slot.tap.startsWith("App:")) "Custom app" else slot.tap) }
+    var hold by remember(slot) { mutableStateOf(if (slot.hold.startsWith("App:")) "Custom app" else slot.hold) }
+    var packageName by remember(slot) {
+        mutableStateOf(
+            listOf(slot.tap, slot.hold).firstOrNull { it.startsWith("App:") }?.removePrefix("App:").orEmpty()
+        )
+    }
+    fun resolve(action: String): String =
+        if (action == "Custom app" && packageName.isNotBlank()) "App:${packageName.trim()}"
+        else if (action == "Custom app") "Not assigned" else action
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit ${slot.name}") },
+        title = { Text("Customise shortcut") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Button label") }, singleLine = true)
                 Text("Tap action", fontWeight = FontWeight.SemiBold)
                 actions.forEach { action ->
                     TextButton(onClick = { tap = action }) {
@@ -557,9 +681,18 @@ private fun ShortcutEditor(slot: ShortcutSlot, onDismiss: () -> Unit, onSave: (S
                         Spacer(Modifier.width(6.dp)); Text(action)
                     }
                 }
+                OutlinedTextField(
+                    value = packageName,
+                    onValueChange = { packageName = it.trim() },
+                    label = { Text("Custom app package ID") },
+                    placeholder = { Text("com.example.tvapp") },
+                    singleLine = true
+                )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(tap, hold) }) { Text("Save") } },
+        confirmButton = {
+            TextButton(onClick = { onSave(name.ifBlank { slot.name }, resolve(tap), resolve(hold)) }) { Text("Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

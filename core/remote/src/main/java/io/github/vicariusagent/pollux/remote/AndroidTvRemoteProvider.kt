@@ -118,6 +118,10 @@ class AndroidTvRemoteProvider(
         client.sendText(text)
     }
 
+    override suspend fun launchApp(appIdOrUrl: String) {
+        client.launchApp(appIdOrUrl)
+    }
+
     override suspend fun disconnect() {
         client.disconnect()
         activeDevice = null

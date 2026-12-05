@@ -51,6 +51,8 @@ The UI must not depend directly on device protocols. Android TV Remote and Cast 
 - Cast media state is exposed through a dedicated provider.
 - The provider adapter maps TV connection, pairing and remote-command states into Pollux's domain API.
 - Pairing PIN dialog and initial D-pad, Home/Back, media, volume and text-entry controls are wired to the provider.
+- Cast UI exposes receiver selection, playback/pause and session ending.
+- Shortcut layouts persist locally; buttons support custom labels, package-ID app launch, tap/long-press actions, reorder and removal.
 - Compilation and physical-device verification remain outstanding.
 
 ## Implementation sequence
