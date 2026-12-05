@@ -92,7 +92,7 @@ The UI must not depend directly on device protocols. Android TV Remote and Cast 
 - JDK 17
 - Kotlin 2.5.0
 - Compose BOM 2026.11.01
-- Protobuf Gradle plugin 0.9.5 / protobuf-javalite 3.25.5
+- Protobuf Gradle plugin 0.10.1 / protobuf-javalite 3.25.5
 - Google Cast Android Sender 23.0.0
 
 AGP 9.4 requires Gradle 9.6 or newer and JDK 17; the wrapper is configured with Gradle 9.8.1. Kotlin 2.5.0 was released on 2 December 2026. Cast Sender 23.0.0 is the October 2026 release.
