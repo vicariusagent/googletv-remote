@@ -873,7 +873,9 @@ private fun DevicesScreen(
 
     if (pairingDevice != null) {
         AlertDialog(
-            onDismissRequest = { if (!pairingInProgress) pairingPin = "" },
+            onDismissRequest = {
+                if (!pairingInProgress) scope.launch { remoteProvider.disconnect() }
+            },
             title = { Text("Pair with ${pairingDevice.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1055,9 +1057,15 @@ private fun ShortcutEditor(slot: ShortcutSlot, onDismiss: () -> Unit, onSave: (S
             listOf(slot.tap, slot.hold).firstOrNull { it.startsWith("App:") }?.removePrefix("App:").orEmpty()
         )
     }
-    fun resolve(action: String): String =
-        if (action == "Custom app" && packageName.isNotBlank()) "App:${packageName.trim()}"
-        else if (action == "Custom app") "Not assigned" else action
+    fun resolve(action: String): String {
+        val candidate = packageName.trim()
+        val validPackage = candidate.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))
+        return when {
+            action != "Custom app" -> action
+            validPackage -> "App:$candidate"
+            else -> "Not assigned"
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
