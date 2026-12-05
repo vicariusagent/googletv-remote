@@ -1,6 +1,8 @@
 package io.github.vicariusagent.pollux.ui
 
 import android.content.Intent
+import android.util.Log
+import android.widget.TextView
 import android.net.Uri
 import android.provider.Settings as SystemSettings
 import io.github.vicariusagent.pollux.floating.FloatingRemoteService
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,19 +68,23 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -180,7 +187,7 @@ fun PolluxApp() {
                 when (destination) {
                     Destination.Remote -> RemoteScreen(remoteProvider, slots, navigationMode) { destination = Destination.Devices }
                     Destination.Devices -> DevicesScreen(remoteProvider, castProvider)
-                    Destination.Apps -> AppsScreen()
+                    Destination.Apps -> AppsScreen(remoteProvider)
                     Destination.Customise -> CustomiseScreen(
                         slots = slots,
                         onEdit = { editing = it },
@@ -510,6 +517,17 @@ private fun DevicesScreen(
     var pairingError by remember { mutableStateOf<String?>(null) }
     var pairingPin by remember { mutableStateOf("") }
     var pairingInProgress by remember { mutableStateOf(false) }
+    var castSeekFraction by remember { mutableFloatStateOf(0f) }
+    var castSeeking by remember { mutableStateOf(false) }
+    var castVolume by remember { mutableFloatStateOf(0.5f) }
+    LaunchedEffect(castSession?.deviceId, castSession?.positionMs, castSession?.durationMs) {
+        if (!castSeeking) {
+            val duration = castSession?.durationMs ?: 0L
+            castSeekFraction = if (duration > 0L) {
+                ((castSession?.positionMs ?: 0L).toFloat() / duration).coerceIn(0f, 1f)
+            } else 0f
+        }
+    }
     var devices by remember { mutableStateOf(emptyList<io.github.vicariusagent.pollux.model.PolluxDevice>()) }
     val pairingDevice = (remoteState as? TvConnectionState.Pairing)?.device
 
@@ -599,6 +617,39 @@ private fun DevicesScreen(
                     castSession?.let { session ->
                         session.title?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                         session.subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        if (session.durationMs > 0L) {
+                            Text(
+                                "Playback position",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = castSeekFraction,
+                                onValueChange = {
+                                    castSeeking = true
+                                    castSeekFraction = it
+                                },
+                                onValueChangeFinished = {
+                                    scope.launch {
+                                        castProvider.seekTo((castSeekFraction * session.durationMs).toLong())
+                                    }
+                                    castSeeking = false
+                                }
+                            )
+                            Text(
+                                "${session.positionMs / 1000}s of ${session.durationMs / 1000}s",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text("Receiver volume · starts at 50%", style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = castVolume,
+                            onValueChange = { castVolume = it },
+                            onValueChangeFinished = {
+                                scope.launch { castProvider.setVolume(castVolume) }
+                            }
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
                                 scope.launch { if (session.isPlaying) castProvider.pause() else castProvider.play() }
@@ -609,8 +660,17 @@ private fun DevicesScreen(
                         }
                     }
                     AndroidView(modifier = Modifier.wrapContentSize(), factory = { viewContext ->
-                        MediaRouteButton(viewContext).also {
-                            CastButtonFactory.setUpMediaRouteButton(viewContext, it)
+                        runCatching {
+                            MediaRouteButton(viewContext).also {
+                                it.contentDescription = "Choose Cast receiver"
+                                CastButtonFactory.setUpMediaRouteButton(viewContext, it)
+                            }
+                        }.getOrElse { error ->
+                            Log.e("PolluxDevices", "Could not initialise the Cast route button", error)
+                            TextView(viewContext).apply {
+                                text = "Cast receiver selection unavailable"
+                                isEnabled = false
+                            }
                         }
                     })
                 }
@@ -660,16 +720,93 @@ private fun DevicesScreen(
 }
 
 @Composable
-private fun AppsScreen() {
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("TV apps", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Text("Apps and launch actions will appear when the connected TV exposes a compatible method.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Card {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Your shortcuts", style = MaterialTheme.typography.titleMedium)
-                Text("Pin apps to dedicated remote buttons, or assign them to a button's long-press action.")
+private fun AppsScreen(remoteProvider: AndroidTvRemoteProvider) {
+    val scope = rememberCoroutineScope()
+    val connection by remoteProvider.connectionState.collectAsState()
+    val connected = connection is TvConnectionState.Connected
+    var packageId by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    val apps = listOf(
+        "YouTube" to "com.google.android.youtube.tv",
+        "Netflix" to "com.netflix.ninja",
+        "Prime Video" to "com.amazon.amazonvideo.livingroom",
+        "Disney+" to "com.disney.disneyplus",
+        "Spotify" to "com.spotify.tv.android",
+        "Plex" to "com.plexapp.android",
+        "YouTube Music" to "com.google.android.youtube.tvmusic"
+    )
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text("TV apps", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (connected) "Choose an app to send a launch request to your connected TV."
+                else "Connect and pair a Google TV or Android TV to launch apps.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        itemsIndexed(apps) { _, app ->
+            Card {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(app.first, style = MaterialTheme.typography.titleMedium)
+                        Text(app.second, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(enabled = connected, onClick = {
+                        scope.launch {
+                            runCatching { remoteProvider.launchApp(app.second) }
+                                .onSuccess { message = "Launch request sent for ${app.first}." }
+                                .onFailure { message = it.message ?: "Could not send launch request." }
+                        }
+                    }) { Text("Launch") }
+                }
             }
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Launch by package ID", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "The Android TV Remote protocol does not provide a reliable installed-app catalogue. Enter an app package ID instead.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = packageId,
+                        onValueChange = { packageId = it.trim() },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Package ID") },
+                        placeholder = { Text("com.example.tvapp") },
+                        singleLine = true
+                    )
+                    Button(
+                        enabled = connected && packageId.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")),
+                        onClick = {
+                            val target = packageId
+                            scope.launch {
+                                runCatching { remoteProvider.launchApp(target) }
+                                    .onSuccess { message = "Launch request sent for $target." }
+                                    .onFailure { message = it.message ?: "Could not send launch request." }
+                            }
+                        }
+                    ) { Text("Launch package") }
+                }
+            }
+        }
+        message?.let { item { Text(it, color = MaterialTheme.colorScheme.primary) } }
+        item {
+            Text(
+                "App availability and package IDs vary by TV model, region and installed app version. A sent request does not guarantee that the app opened.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -734,7 +871,10 @@ private fun ShortcutEditor(slot: ShortcutSlot, onDismiss: () -> Unit, onSave: (S
         onDismissRequest = onDismiss,
         title = { Text("Customise shortcut") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Button label") }, singleLine = true)
                 Text("Tap action", fontWeight = FontWeight.SemiBold)
                 actions.forEach { action ->
