@@ -95,6 +95,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -292,11 +293,15 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
                         recorder.startRecording()
                         val buffer = ByteArray(maxOf(minimum, 20 * 1024))
                         while (currentCoroutineContext().isActive) {
-                            val count = recorder.read(buffer, 0, buffer.size)
+                            val count = recorder.read(
+                                buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING
+                            )
                             if (count > 0) {
                                 remoteProvider.sendVoice(buffer.copyOf(count), count)
                             } else if (count < 0) {
                                 throw IllegalStateException("Microphone capture failed (code $count).")
+                            } else {
+                                delay(10)
                             }
                         }
                     } finally {
