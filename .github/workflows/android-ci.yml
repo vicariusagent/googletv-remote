@@ -36,11 +36,11 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install compile SDK
-        run: sdkmanager --install "platforms;android-37"
+      - name: Accept SDK licences and install compile SDK
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager --install "platforms;android-37"
 
       - name: Configure Gradle
         uses: gradle/actions/setup-gradle@v4
