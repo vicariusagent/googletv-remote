@@ -259,8 +259,9 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
     var voiceRecording by remember { mutableStateOf(false) }
     var voiceError by remember { mutableStateOf<String?>(null) }
     var voiceJob by remember { mutableStateOf<Job?>(null) }
+    var pendingVoiceSession by remember { mutableStateOf<Int?>(null) }
 
-    fun startVoiceCapture() {
+    fun startVoiceCapture(requestedSessionId: Int? = null) {
         if (!connected) return
         if (!remoteProvider.supportsVoice) {
             voiceError = "This TV does not advertise voice input support."
@@ -269,7 +270,12 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
         voiceError = null
         voiceJob = scope.launch {
             try {
-                val session = remoteProvider.startVoice()
+                val session = if (requestedSessionId != null) {
+                    remoteProvider.acceptVoice(requestedSessionId)
+                    requestedSessionId
+                } else {
+                    remoteProvider.startVoice()
+                }
                 if (session == null) {
                     voiceError = "The TV did not open a voice-search session."
                     return@launch
@@ -344,7 +350,14 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
     val microphonePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startVoiceCapture() else voiceError = "Microphone permission is needed for voice search."
+        if (granted) {
+            val requestedSession = pendingVoiceSession
+            pendingVoiceSession = null
+            startVoiceCapture(requestedSession)
+        } else {
+            pendingVoiceSession = null
+            voiceError = "Microphone permission is needed for voice search."
+        }
     }
 
     fun stopVoiceCapture() {
@@ -357,6 +370,18 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
     LaunchedEffect(remoteProvider) {
         remoteProvider.voiceEnded.collect {
             stopVoiceCapture()
+        }
+    }
+
+    LaunchedEffect(remoteProvider) {
+        remoteProvider.voiceRequests.collect { sessionId ->
+            pendingVoiceSession = sessionId
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                pendingVoiceSession = null
+                startVoiceCapture(sessionId)
+            } else {
+                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+            }
         }
     }
 
