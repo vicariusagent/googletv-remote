@@ -47,7 +47,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.TvRemote
 import androidx.compose.material.icons.outlined.VolumeDown
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
@@ -182,7 +182,7 @@ fun PolluxApp() {
                 NavigationBar {
                     Destination.entries.forEach { item ->
                         val icon = when (item) {
-                            Destination.Remote -> Icons.Outlined.Tune
+                            Destination.Remote -> Icons.Outlined.TvRemote
                             Destination.Devices -> Icons.Outlined.Devices
                             Destination.Apps -> Icons.Outlined.Apps
                             Destination.Customise -> Icons.Outlined.MoreHoriz
