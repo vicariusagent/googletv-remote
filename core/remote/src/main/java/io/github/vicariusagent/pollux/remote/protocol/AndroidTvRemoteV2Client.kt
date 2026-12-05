@@ -215,9 +215,8 @@ class AndroidTvRemoteV2Client(
                         }
                     } catch (e: Exception) {
                         Log.e(TAG, "Error writing message to remote socket: ${e.message}", e)
-                        if (remoteSocket?.isConnected != true) {
-                            break
-                        }
+                        runCatching { remoteSocket?.close() }
+                        break
                     }
                 }
             }
