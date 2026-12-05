@@ -4,7 +4,7 @@ plugins {
 }
 android {
     namespace = "io.github.vicariusagent.pollux"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId = "io.github.vicariusagent.pollux"
         minSdk = 29

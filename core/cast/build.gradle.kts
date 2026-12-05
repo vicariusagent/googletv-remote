@@ -1,7 +1,7 @@
 plugins { alias(libs.plugins.android.library) }
 android {
     namespace = "io.github.vicariusagent.pollux.cast"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig { minSdk = 29 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

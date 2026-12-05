@@ -35,7 +35,7 @@ See [the tested-device matrix](docs/TESTED_DEVICES.md) for physical test results
 
 ## Build requirements
 
-- Android Studio with Android SDK Platform 36
+- Android Studio with Android SDK Platform 37
 - JDK 17
 - Android Gradle Plugin 9.4.1 and Gradle 9.8.1
 
