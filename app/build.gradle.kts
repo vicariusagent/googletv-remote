@@ -31,5 +31,6 @@ dependencies {
     implementation(libs.compose.icons)
     implementation(libs.compose.preview)
     implementation(libs.lifecycle.compose)
+    implementation(libs.cast.framework)
     debugImplementation(libs.compose.tooling)
 }

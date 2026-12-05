@@ -2,7 +2,7 @@
 
 **Pollux** is a free, open-source native Android remote for compatible Google TV and Android TV devices, with Google Cast media controls.
 
-> **Development status: early implementation.** The native Android project foundation and initial interface are being established. Discovery, pairing, remote commands, Cast sessions and Floating Remote are not yet claimed as working until implemented and tested on physical devices.
+> **Development status: early implementation.** The Android project foundation, local Android TV Remote service discovery, and Cast Sender SDK integration are being established. Secure pairing, live TV commands, complete media controls and Floating Remote are not yet claimed as fully working until built and tested on physical devices.
 
 ## Product direction
 
@@ -21,7 +21,7 @@
 
 Phone controllers: Samsung Galaxy A16 and Galaxy A33. TV targets: Chromecast with Google TV 4K and HD.
 
-Traditional Chromecast dongles are a separate Cast-only category. They may expose media-session controls but must not be assumed to expose D-pad, Home, Back, keyboard entry or app launching. The UI will show only the capabilities available from the selected device.
+Android TV Remote v2 discovery and Google Cast discovery are separate. A Cast receiver may support media sessions without exposing TV navigation. Traditional Chromecast dongles must not be assumed to expose D-pad, Home, Back, keyboard entry or app launching. Pollux will show only capabilities available from the selected device.
 
 See [the tested-device matrix](docs/TESTED_DEVICES.md) for physical test results. Untested devices are not represented as verified.
 
@@ -29,8 +29,8 @@ See [the tested-device matrix](docs/TESTED_DEVICES.md) for physical test results
 
 - app — Compose application and navigation
 - core/model — platform-independent device, capability, command and layout models
-- core/remote — Android TV remote provider boundary and protocol implementation
-- core/cast — Cast media-session provider boundary and SDK integration
+- core/remote — Android TV Remote discovery, pairing and control
+- core/cast — Cast discovery and media-session controls
 - core/designsystem — Pollux Material 3 theme
 
 ## Build requirements
@@ -39,7 +39,7 @@ See [the tested-device matrix](docs/TESTED_DEVICES.md) for physical test results
 - JDK 17
 - Android Gradle Plugin 9.4.1 and Gradle 9.8.1
 
-Open the repository in Android Studio and sync the Gradle project with ./gradlew. The Gradle wrapper is checked in. A manual-only GitHub Actions workflow will be added after the initial implementation is ready.
+Open the repository in Android Studio and sync the Gradle project using the checked-in Gradle wrapper.
 
 ## Build plan
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +32,12 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VolumeDown
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.mediarouter.app.MediaRouteButton
+import com.google.android.gms.cast.framework.CastButtonFactory
+import io.github.vicariusagent.pollux.remote.AndroidTvDiscovery
+import io.github.vicariusagent.pollux.cast.GoogleCastMediaProvider
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -49,11 +56,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -224,15 +235,45 @@ private fun ActionKey(label: String, icon: ImageVector, modifier: Modifier = Mod
 
 @Composable
 private fun DevicesScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val castProvider = remember(context) { GoogleCastMediaProvider(context) }
+    val castSession by castProvider.activeSession.collectAsState()
+    DisposableEffect(castProvider) { onDispose { castProvider.release() } }
+    var scanning by remember { mutableStateOf(false) }
+    var scanError by remember { mutableStateOf<String?>(null) }
+    var devices by remember { mutableStateOf(emptyList<io.github.vicariusagent.pollux.model.PolluxDevice>()) }
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Your devices", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Card {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.Cast, null, tint = MaterialTheme.colorScheme.primary)
-                Text("No devices found yet", style = MaterialTheme.typography.titleMedium)
-                Text("Discovery and secure pairing are being implemented. Keep your phone and TV on the same Wi-Fi network.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = {}, enabled = false) { Text("Scan for devices") }
+                Text(if (devices.isEmpty()) "Find a Google TV" else "Android TV devices", style = MaterialTheme.typography.titleMedium)
+                Text("Pollux looks for the Android TV Remote service on your local Wi-Fi network.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = {
+                    scanning = true
+                    scanError = null
+                    scope.launch {
+                        try { devices = AndroidTvDiscovery(context).discover() }
+                        catch (error: Exception) { scanError = error.message ?: "Discovery failed" }
+                        finally { scanning = false }
+                    }
+                }, enabled = !scanning) { Text(if (scanning) "Scanning…" else "Scan for TVs") }
+                scanError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                devices.forEach { device ->
+                    Text(device.name, style = MaterialTheme.typography.titleSmall)
+                    Text(device.address.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Card {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Cast media", style = MaterialTheme.typography.titleMedium)
+                Text(castSession?.let { "Connected to ${it.deviceName}" } ?: "Choose a Cast receiver to start or resume a media session. Cast controls do not imply D-pad or Home/Back support.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                castSession?.title?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                AndroidView(modifier = Modifier.wrapContentSize(), factory = { viewContext ->
+                    MediaRouteButton(viewContext).also { CastButtonFactory.setUpMediaRouteButton(viewContext, it) }
+                })
             }
         }
         Text("First test targets: Chromecast with Google TV 4K and HD.")
