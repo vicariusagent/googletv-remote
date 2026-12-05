@@ -235,9 +235,9 @@ class AndroidTvRemoteV2Client(
             }
 
         } catch (e: Exception) {
+            runCatching { connectingSocket?.close() }
             if (e is CancellationException) throw e
             if (gen != sessionGen) return // superseded by a newer session
-            runCatching { connectingSocket?.close() }
             Log.w(TAG, "Failed to connect to remote service on port $DEFAULT_REMOTE_PORT: ${e.message}")
             val alreadyPaired = KeyManagerHelper.isHostPaired(context, host)
             if (!alreadyPaired && (e is SSLException || e.cause is SSLException || e.message?.contains("handshake", ignoreCase = true) == true)) {
@@ -344,8 +344,9 @@ class AndroidTvRemoteV2Client(
             _status.value = ConnectionStatus.NeedsPairing()
 
         } catch (e: Exception) {
-            if (e is CancellationException) throw e
             runCatching { pairingAttemptSocket?.close() }
+            closePairingSocket()
+            if (e is CancellationException) throw e
             Log.e(TAG, "Error during pairing initialization: ${e.message}", e)
             closePairingSocket()
             _status.value = ConnectionStatus.Error("Pairing initiation failed: ${e.localizedMessage}")
@@ -399,9 +400,9 @@ class AndroidTvRemoteV2Client(
             }
 
         } catch (e: Exception) {
+            closePairingSocket()
             if (e is CancellationException) throw e
             Log.e(TAG, "Failed to finish pairing: ${e.message}", e)
-            closePairingSocket()
             _status.value = ConnectionStatus.Error("Incorrect PIN or pairing failed: ${e.localizedMessage}")
         }
     }
