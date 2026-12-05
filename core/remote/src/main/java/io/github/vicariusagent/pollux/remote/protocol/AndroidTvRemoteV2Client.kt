@@ -79,6 +79,7 @@ class AndroidTvRemoteV2Client(
         private const val VOICE_BEGIN_TIMEOUT_MS = 2500L
         /** Pairing waits for a human to read and enter the on-screen code. */
         private const val PAIRING_SOCKET_TIMEOUT_MS = 120_000
+        private const val REMOTE_HANDSHAKE_TIMEOUT_MS = 10_000
 
         // The TV acknowledges each text edit with a new field counter. Edits sent before that
         // carry a stale counter and get mangled, so they're queued until the ack (or a timeout).
@@ -180,12 +181,13 @@ class AndroidTvRemoteV2Client(
             val sslContext = KeyManagerHelper.getOrCreateSslContext(context, CLIENT_NAME, host)
             val socket = sslContext.socketFactory.createSocket() as SSLSocket
             connectingSocket = socket
-            socket.soTimeout = 0 // Infinite read timeout for persistent connection
+            socket.soTimeout = REMOTE_HANDSHAKE_TIMEOUT_MS
             socket.keepAlive = true
             socket.tcpNoDelay = true
 
             socket.connect(InetSocketAddress(host, DEFAULT_REMOTE_PORT), 5000)
             socket.startHandshake()
+            socket.soTimeout = 0 // Persistent remote channel; the read loop owns its lifecycle.
 
             // Extract TV name from certificate if available
             val certs = socket.session.peerCertificates
