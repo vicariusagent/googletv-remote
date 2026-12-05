@@ -37,6 +37,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
 import io.github.vicariusagent.pollux.remote.AndroidTvDiscovery
+import io.github.vicariusagent.pollux.remote.AndroidTvRemoteProvider
+import io.github.vicariusagent.pollux.remote.TvConnectionState
+import io.github.vicariusagent.pollux.model.RemoteCommand
 import io.github.vicariusagent.pollux.cast.GoogleCastMediaProvider
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -46,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -82,8 +86,15 @@ private data class ShortcutSlot(val name: String, val tap: String, val hold: Str
 @Composable
 fun PolluxApp() {
     val context = LocalContext.current
+    val appScope = rememberCoroutineScope()
+    val remoteProvider = remember(context) { AndroidTvRemoteProvider(context, appScope) }
     val castProvider = remember(context) { GoogleCastMediaProvider(context) }
-    DisposableEffect(castProvider) { onDispose { castProvider.release() } }
+    DisposableEffect(remoteProvider, castProvider) {
+        onDispose {
+            remoteProvider.release()
+            castProvider.release()
+        }
+    }
     var destination by remember { mutableStateOf(Destination.Remote) }
     var themeMode by remember { mutableStateOf(ThemeMode.System) }
     var navigationMode by remember { mutableStateOf("Choose for me") }
@@ -128,8 +139,8 @@ fun PolluxApp() {
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (destination) {
-                    Destination.Remote -> RemoteScreen { destination = Destination.Devices }
-                    Destination.Devices -> DevicesScreen(castProvider)
+                    Destination.Remote -> RemoteScreen(remoteProvider) { destination = Destination.Devices }
+                    Destination.Devices -> DevicesScreen(remoteProvider, castProvider)
                     Destination.Apps -> AppsScreen()
                     Destination.Customise -> CustomiseScreen(
                         slots = slots,
@@ -156,7 +167,13 @@ fun PolluxApp() {
 }
 
 @Composable
-private fun RemoteScreen(onFind: () -> Unit) {
+private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, onFind: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val connection by remoteProvider.connectionState.collectAsState()
+    val connected = connection is TvConnectionState.Connected
+    var keyboardOpen by remember { mutableStateOf(false) }
+    var typedText by remember { mutableStateOf("") }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
@@ -166,59 +183,133 @@ private fun RemoteScreen(onFind: () -> Unit) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("Your TV, one tap away", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text("Connect to a Google TV or Android TV on your Wi-Fi network to start using Pollux.",
-                        color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Button(onClick = onFind) {
-                        Icon(Icons.Outlined.Devices, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Find a device")
+                    Text(
+                        (connection as? TvConnectionState.Connected)?.device?.name
+                            ?.let { "Connected to $it" }
+                            ?: "Connect to a Google TV or Android TV on your Wi-Fi network to start using Pollux.",
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    if (!connected) {
+                        Button(onClick = onFind) {
+                            Icon(Icons.Outlined.Devices, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Find a device")
+                        }
                     }
                 }
             }
         }
         item {
             Text("Remote controls", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text("Controls activate after a compatible TV is connected.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (connected) "Your TV is connected. Tap a control to send a command."
+                else "Connect and pair a compatible TV to enable the controls.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        item { DpadPreview() }
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionKey("Back", Icons.Outlined.ArrowBack, Modifier.weight(1f))
-                ActionKey("Home", Icons.Outlined.Home, Modifier.weight(1f))
-                ActionKey("Keyboard", Icons.Outlined.Keyboard, Modifier.weight(1f))
+            DpadPreview(enabled = connected) { command ->
+                scope.launch { remoteProvider.send(command) }
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionKey("Volume down", Icons.Outlined.VolumeDown, Modifier.weight(1f))
-                ActionKey("Volume up", Icons.Outlined.VolumeUp, Modifier.weight(1f))
+                ActionKey("Back", Icons.Outlined.ArrowBack, Modifier.weight(1f), enabled = connected) {
+                    scope.launch { remoteProvider.send(RemoteCommand.BACK) }
+                }
+                ActionKey("Home", Icons.Outlined.Home, Modifier.weight(1f), enabled = connected) {
+                    scope.launch { remoteProvider.send(RemoteCommand.HOME) }
+                }
+                ActionKey("Keyboard", Icons.Outlined.Keyboard, Modifier.weight(1f), enabled = connected) {
+                    keyboardOpen = true
+                }
             }
         }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionKey("Volume down", Icons.Outlined.VolumeDown, Modifier.weight(1f), enabled = connected) {
+                    scope.launch { remoteProvider.send(RemoteCommand.VOLUME_DOWN) }
+                }
+                ActionKey("Volume up", Icons.Outlined.VolumeUp, Modifier.weight(1f), enabled = connected) {
+                    scope.launch { remoteProvider.send(RemoteCommand.VOLUME_UP) }
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionKey("Play / Pause", Icons.Outlined.MoreHoriz, Modifier.weight(1f), enabled = connected) {
+                    scope.launch { remoteProvider.send(RemoteCommand.PLAY_PAUSE) }
+                }
+                ActionKey("Mute", Icons.Outlined.VolumeDown, Modifier.weight(1f), enabled = connected) {
+                    scope.launch { remoteProvider.send(RemoteCommand.MUTE) }
+                }
+            }
+        }
+    }
+
+    if (keyboardOpen) {
+        AlertDialog(
+            onDismissRequest = { keyboardOpen = false },
+            title = { Text("Type on your TV") },
+            text = {
+                OutlinedTextField(
+                    value = typedText,
+                    onValueChange = { typedText = it },
+                    label = { Text("Text") },
+                    singleLine = false
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { remoteProvider.sendText(typedText) }
+                    typedText = ""
+                    keyboardOpen = false
+                }) { Text("Send") }
+            },
+            dismissButton = {
+                TextButton(onClick = { keyboardOpen = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
 @Composable
-private fun DpadPreview() {
+private fun DpadPreview(enabled: Boolean, onCommand: (RemoteCommand) -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        DirectionKey("↑")
+        DirectionKey("↑", RemoteCommand.UP, enabled, onCommand)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            DirectionKey("←")
-            Surface(Modifier.size(88.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+            DirectionKey("←", RemoteCommand.LEFT, enabled, onCommand)
+            Surface(
+                onClick = { onCommand(RemoteCommand.SELECT) },
+                enabled = enabled,
+                modifier = Modifier.size(88.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text("OK", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
                 }
             }
-            DirectionKey("→")
+            DirectionKey("→", RemoteCommand.RIGHT, enabled, onCommand)
         }
-        DirectionKey("↓")
+        DirectionKey("↓", RemoteCommand.DOWN, enabled, onCommand)
     }
 }
 
 @Composable
-private fun DirectionKey(label: String) {
-    Surface(Modifier.padding(4.dp).size(56.dp), shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+private fun DirectionKey(
+    label: String,
+    command: RemoteCommand,
+    enabled: Boolean,
+    onCommand: (RemoteCommand) -> Unit
+) {
+    Surface(
+        onClick = { onCommand(command) },
+        enabled = enabled,
+        modifier = Modifier.padding(4.dp).size(56.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest
+    ) {
         Box(contentAlignment = Alignment.Center) {
             Text(label, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -226,9 +317,20 @@ private fun DirectionKey(label: String) {
 }
 
 @Composable
-private fun ActionKey(label: String, icon: ImageVector, modifier: Modifier = Modifier) {
-    Surface(modifier.height(64.dp), shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer) {
+private fun ActionKey(
+    label: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(64.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -237,47 +339,152 @@ private fun ActionKey(label: String, icon: ImageVector, modifier: Modifier = Mod
 }
 
 @Composable
-private fun DevicesScreen(castProvider: GoogleCastMediaProvider) {
+private fun DevicesScreen(
+    remoteProvider: AndroidTvRemoteProvider,
+    castProvider: GoogleCastMediaProvider
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val castSession by castProvider.activeSession.collectAsState()
+    val remoteState by remoteProvider.connectionState.collectAsState()
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
+    var pairingError by remember { mutableStateOf<String?>(null) }
+    var pairingPin by remember { mutableStateOf("") }
+    var pairingInProgress by remember { mutableStateOf(false) }
     var devices by remember { mutableStateOf(emptyList<io.github.vicariusagent.pollux.model.PolluxDevice>()) }
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Your devices", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Card {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Outlined.Cast, null, tint = MaterialTheme.colorScheme.primary)
-                Text(if (devices.isEmpty()) "Find a Google TV" else "Android TV devices", style = MaterialTheme.typography.titleMedium)
-                Text("Pollux looks for the Android TV Remote service on your local Wi-Fi network.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = {
-                    scanning = true
-                    scanError = null
-                    scope.launch {
-                        try { devices = AndroidTvDiscovery(context).discover() }
-                        catch (error: Exception) { scanError = error.message ?: "Discovery failed" }
-                        finally { scanning = false }
+    val pairingDevice = (remoteState as? TvConnectionState.Pairing)?.device
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text("Your devices", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                when (remoteState) {
+                    is TvConnectionState.Connected -> "Connected to ${(remoteState as TvConnectionState.Connected).device.name}"
+                    is TvConnectionState.Pairing -> "Enter the code shown on your TV to finish pairing."
+                    is TvConnectionState.Connecting -> "Connecting to your TV…"
+                    is TvConnectionState.Failed -> (remoteState as TvConnectionState.Failed).reason
+                    else -> "Find and connect to a TV on your local Wi-Fi network."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        item {
+            Card {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.Devices, null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Google TV and Android TV", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Pollux searches for the Android TV Remote v2 service. Pairing is confirmed by the code displayed on the TV.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(onClick = {
+                        scanning = true
+                        scanError = null
+                        scope.launch {
+                            try { devices = remoteProvider.discover() }
+                            catch (error: Exception) { scanError = error.message ?: "Discovery failed" }
+                            finally { scanning = false }
+                        }
+                    }, enabled = !scanning) {
+                        Text(if (scanning) "Scanning…" else "Scan for TVs")
                     }
-                }, enabled = !scanning) { Text(if (scanning) "Scanning…" else "Scan for TVs") }
-                scanError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                devices.forEach { device ->
-                    Text(device.name, style = MaterialTheme.typography.titleSmall)
-                    Text(device.address.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    scanError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    devices.forEach { device ->
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(device.name, style = MaterialTheme.typography.titleSmall)
+                                    Text(device.address.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Button(onClick = {
+                                    pairingError = null
+                                    pairingPin = ""
+                                    scope.launch {
+                                        try { remoteProvider.connect(device) }
+                                        catch (error: Exception) { pairingError = error.message ?: "Could not connect" }
+                                    }
+                                }) { Text("Connect") }
+                            }
+                        }
+                    }
                 }
             }
         }
-        Card {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Cast media", style = MaterialTheme.typography.titleMedium)
-                Text(castSession?.let { "Connected to ${it.deviceName}" } ?: "Choose a Cast receiver to start or resume a media session. Cast controls do not imply D-pad or Home/Back support.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                castSession?.title?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                AndroidView(modifier = Modifier.wrapContentSize(), factory = { viewContext ->
-                    MediaRouteButton(viewContext).also { CastButtonFactory.setUpMediaRouteButton(viewContext, it) }
-                })
+        if (remoteState is TvConnectionState.Connected) {
+            item {
+                OutlinedButton(onClick = { scope.launch { remoteProvider.disconnect() } }) {
+                    Text("Disconnect")
+                }
             }
         }
-        Text("First test targets: Chromecast with Google TV 4K and HD.")
+        pairingError?.let { message ->
+            item { Text(message, color = MaterialTheme.colorScheme.error) }
+        }
+        item {
+            Card {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Cast media", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        castSession?.let { "Connected to ${it.deviceName}" }
+                            ?: "Choose a Cast receiver to start or resume a media session. Cast controls do not imply D-pad or Home/Back support.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    castSession?.title?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    AndroidView(modifier = Modifier.wrapContentSize(), factory = { viewContext ->
+                        MediaRouteButton(viewContext).also {
+                            CastButtonFactory.setUpMediaRouteButton(viewContext, it)
+                        }
+                    })
+                }
+            }
+        }
+        item { Text("First test targets: Chromecast with Google TV 4K and HD.") }
+    }
+
+    if (pairingDevice != null) {
+        AlertDialog(
+            onDismissRequest = { if (!pairingInProgress) pairingPin = "" },
+            title = { Text("Pair with ${pairingDevice.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the six-character code displayed on your TV.")
+                    OutlinedTextField(
+                        value = pairingPin,
+                        onValueChange = { pairingPin = it.filter { char -> char.isLetterOrDigit() }.uppercase().take(6) },
+                        label = { Text("TV pairing code") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = pairingPin.length == 6 && !pairingInProgress,
+                    onClick = {
+                        pairingInProgress = true
+                        pairingError = null
+                        scope.launch {
+                            try { remoteProvider.pair(pairingDevice, pairingPin) }
+                            catch (error: Exception) { pairingError = error.message ?: "Pairing failed" }
+                            finally { pairingInProgress = false }
+                        }
+                    }
+                ) { Text(if (pairingInProgress) "Pairing…" else "Pair") }
+            },
+            dismissButton = {
+                TextButton(enabled = !pairingInProgress, onClick = { scope.launch { remoteProvider.disconnect() } }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

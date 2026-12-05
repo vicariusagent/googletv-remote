@@ -164,6 +164,11 @@ class AndroidTvRemoteV2Client(
 
     private suspend fun connectInternal(host: String) {
         val gen = sessionGen
+        if (!KeyManagerHelper.isHostPaired(context, host)) {
+            startPairingFlow(host)
+            return
+        }
+
         _status.value = ConnectionStatus.Connecting("Connecting to $host:$DEFAULT_REMOTE_PORT...")
 
         try {

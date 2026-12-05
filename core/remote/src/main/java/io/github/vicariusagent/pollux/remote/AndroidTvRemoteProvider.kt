@@ -56,6 +56,8 @@ class AndroidTvRemoteProvider(
         }
     }
 
+    fun release() { client.disconnect() }
+
     override suspend fun discover(): List<PolluxDevice> = AndroidTvDiscovery(appContext).discover()
 
     override suspend fun connect(device: PolluxDevice) {

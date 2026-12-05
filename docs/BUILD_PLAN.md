@@ -50,7 +50,8 @@ The UI must not depend directly on device protocols. Android TV Remote and Cast 
 - Google Cast uses the official Sender SDK, its Cast button, receiver discovery and session lifecycle.
 - Cast media state is exposed through a dedicated provider.
 - The provider adapter maps TV connection, pairing and remote-command states into Pollux's domain API.
-- Pairing UI wiring, full remote UI command wiring, compilation and physical-device verification remain outstanding.
+- Pairing PIN dialog and initial D-pad, Home/Back, media, volume and text-entry controls are wired to the provider.
+- Compilation and physical-device verification remain outstanding.
 
 ## Implementation sequence
 
