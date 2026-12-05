@@ -220,6 +220,9 @@ class AndroidTvRemoteProvider(
 
     fun endVoice() = client.endVoice()
 
+    val voiceEnded
+        get() = client.voiceEnded
+
     override suspend fun disconnect() {
         reconnectJob?.cancel()
         pairingAttemptActive = false
