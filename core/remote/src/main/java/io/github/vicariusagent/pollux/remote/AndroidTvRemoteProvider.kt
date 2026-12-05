@@ -103,8 +103,8 @@ class AndroidTvRemoteProvider(
                 runCatching { client.connect(host) }
                 withTimeoutOrNull(RECONNECT_ATTEMPT_TIMEOUT_MS) {
                     client.status.first {
-                        it is ConnectionStatus.Connected ||
-                            it is ConnectionStatus.Error ||
+                        it is ConnectionStatus.Connecting ||
+                            it is ConnectionStatus.Connected ||
                             it is ConnectionStatus.NeedsPairing
                     }
                 }
