@@ -754,6 +754,12 @@ private fun DevicesScreen(
                     Text("Disconnect")
                 }
             }
+        } else if (remoteState is TvConnectionState.Failed) {
+            item {
+                OutlinedButton(onClick = { remoteProvider.reconnectLastDevice() }) {
+                    Text("Retry connection")
+                }
+            }
         }
         pairingError?.let { message ->
             item { Text(message, color = MaterialTheme.colorScheme.error) }
