@@ -109,14 +109,8 @@ class AndroidTvRemoteProvider(
         val host = device.address ?: return
         reconnectJob = scope.launch {
             var attempt = 0
-            while (activeDevice?.id == device.id && attempt < MAX_RECONNECT_ATTEMPTS) {
-                val waitMs = when (attempt) {
-                    0 -> 2_000L
-                    1 -> 5_000L
-                    2 -> 10_000L
-                    else -> 30_000L
-                }
-                delay(waitMs)
+            while (activeDevice?.id == device.id && attempt < ReconnectPolicy.MAX_ATTEMPTS) {
+                delay(ReconnectPolicy.delayBeforeAttempt(attempt))
                 if (activeDevice?.id != device.id || pairingAttemptActive) break
                 connectionRequested = true
                 runCatching { client.connect(host) }
@@ -240,7 +234,6 @@ class AndroidTvRemoteProvider(
     private companion object {
         const val PAIRING_READY_TIMEOUT_MS = 12_000L
         const val CONNECTION_TIMEOUT_MS = 20_000L
-        const val MAX_RECONNECT_ATTEMPTS = 8
         const val RECONNECT_ATTEMPT_TIMEOUT_MS = 15_000L
     }
 }
