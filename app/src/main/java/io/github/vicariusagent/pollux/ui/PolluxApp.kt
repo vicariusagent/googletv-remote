@@ -1,0 +1,347 @@
+package io.github.vicariusagent.pollux.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VolumeDown
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.vicariusagent.pollux.designsystem.PolluxTheme
+import io.github.vicariusagent.pollux.designsystem.ThemeMode
+
+private enum class Destination(val label: String) {
+    Remote("Remote"), Devices("Devices"), Apps("Apps"), Customise("Customise"), Settings("Settings")
+}
+private data class ShortcutSlot(val name: String, val tap: String, val hold: String)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PolluxApp() {
+    var destination by remember { mutableStateOf(Destination.Remote) }
+    var themeMode by remember { mutableStateOf(ThemeMode.System) }
+    var navigationMode by remember { mutableStateOf("Choose for me") }
+    val slots = remember {
+        mutableStateListOf(
+            ShortcutSlot("Shortcut 1", "YouTube", "Not assigned"),
+            ShortcutSlot("Shortcut 2", "Not assigned", "Netflix")
+        )
+    }
+    var editing by remember { mutableStateOf<Int?>(null) }
+
+    PolluxTheme(mode = themeMode) {
+        Scaffold(
+            topBar = {
+                TopAppBar(title = {
+                    Column {
+                        Text("Pollux", fontWeight = FontWeight.SemiBold)
+                        Text(destination.label, style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                })
+            },
+            bottomBar = {
+                NavigationBar {
+                    Destination.entries.forEach { item ->
+                        val icon = when (item) {
+                            Destination.Remote -> Icons.Outlined.Tune
+                            Destination.Devices -> Icons.Outlined.Devices
+                            Destination.Apps -> Icons.Outlined.Apps
+                            Destination.Customise -> Icons.Outlined.MoreHoriz
+                            Destination.Settings -> Icons.Outlined.Settings
+                        }
+                        NavigationBarItem(
+                            selected = destination == item,
+                            onClick = { destination = item },
+                            icon = { Icon(icon, contentDescription = null) },
+                            label = { Text(item.label) }
+                        )
+                    }
+                }
+            }
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                when (destination) {
+                    Destination.Remote -> RemoteScreen { destination = Destination.Devices }
+                    Destination.Devices -> DevicesScreen()
+                    Destination.Apps -> AppsScreen()
+                    Destination.Customise -> CustomiseScreen(
+                        slots = slots,
+                        onEdit = { editing = it },
+                        onAdd = { slots.add(ShortcutSlot("Shortcut ${slots.size + 1}", "Not assigned", "Not assigned")) }
+                    )
+                    Destination.Settings -> SettingsScreen(
+                        themeMode, { themeMode = it }, navigationMode, { navigationMode = it }
+                    )
+                }
+            }
+        }
+    }
+
+    editing?.let { index ->
+        val current = slots.getOrNull(index)
+        if (current != null) {
+            ShortcutEditor(current, onDismiss = { editing = null }) { tap, hold ->
+                slots[index] = current.copy(tap = tap, hold = hold)
+                editing = null
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteScreen(onFind: () -> Unit) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("Your TV, one tap away", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text("Connect to a Google TV or Android TV on your Wi-Fi network to start using Pollux.",
+                        color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Button(onClick = onFind) {
+                        Icon(Icons.Outlined.Devices, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Find a device")
+                    }
+                }
+            }
+        }
+        item {
+            Text("Remote controls", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Controls activate after a compatible TV is connected.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item { DpadPreview() }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionKey("Back", Icons.Outlined.ArrowBack, Modifier.weight(1f))
+                ActionKey("Home", Icons.Outlined.Home, Modifier.weight(1f))
+                ActionKey("Keyboard", Icons.Outlined.Keyboard, Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionKey("Volume down", Icons.Outlined.VolumeDown, Modifier.weight(1f))
+                ActionKey("Volume up", Icons.Outlined.VolumeUp, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DpadPreview() {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        DirectionKey("↑")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            DirectionKey("←")
+            Surface(Modifier.size(88.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("OK", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                }
+            }
+            DirectionKey("→")
+        }
+        DirectionKey("↓")
+    }
+}
+
+@Composable
+private fun DirectionKey(label: String) {
+    Surface(Modifier.padding(4.dp).size(56.dp), shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(label, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ActionKey(label: String, icon: ImageVector, modifier: Modifier = Modifier) {
+    Surface(modifier.height(64.dp), shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun DevicesScreen() {
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Your devices", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Card {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.Cast, null, tint = MaterialTheme.colorScheme.primary)
+                Text("No devices found yet", style = MaterialTheme.typography.titleMedium)
+                Text("Discovery and secure pairing are being implemented. Keep your phone and TV on the same Wi-Fi network.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = {}, enabled = false) { Text("Scan for devices") }
+            }
+        }
+        Text("First test targets: Chromecast with Google TV 4K and HD.")
+    }
+}
+
+@Composable
+private fun AppsScreen() {
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("TV apps", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text("Apps and launch actions will appear when the connected TV exposes a compatible method.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Card {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Your shortcuts", style = MaterialTheme.typography.titleMedium)
+                Text("Pin apps to dedicated remote buttons, or assign them to a button's long-press action.")
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomiseScreen(slots: List<ShortcutSlot>, onEdit: (Int) -> Unit, onAdd: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text("Make it yours", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text("Configure a tap action and a separate long-press action for each shortcut.")
+        }
+        itemsIndexed(slots) { index, slot ->
+            Card(Modifier.fillMaxWidth().clickable { onEdit(index) }) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(slot.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        Text("Edit", color = MaterialTheme.colorScheme.primary)
+                    }
+                    Text("Tap: ${slot.tap}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Hold: ${slot.hold}", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("Add shortcut button") }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutEditor(slot: ShortcutSlot, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+    val actions = listOf("Not assigned", "YouTube", "Netflix", "Prime Video", "Home", "Back", "Play / Pause")
+    var tap by remember(slot) { mutableStateOf(slot.tap) }
+    var hold by remember(slot) { mutableStateOf(slot.hold) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit ${slot.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Tap action", fontWeight = FontWeight.SemiBold)
+                actions.forEach { action ->
+                    TextButton(onClick = { tap = action }) {
+                        Icon(if (tap == action) Icons.Outlined.Check else Icons.Outlined.MoreHoriz, null)
+                        Spacer(Modifier.width(6.dp)); Text(action)
+                    }
+                }
+                Text("Long-press action", fontWeight = FontWeight.SemiBold)
+                actions.forEach { action ->
+                    TextButton(onClick = { hold = action }) {
+                        Icon(if (hold == action) Icons.Outlined.Check else Icons.Outlined.MoreHoriz, null)
+                        Spacer(Modifier.width(6.dp)); Text(action)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(tap, hold) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun SettingsScreen(
+    theme: ThemeMode, onTheme: (ThemeMode) -> Unit,
+    navigation: String, onNavigation: (String) -> Unit
+) {
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Appearance", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text("Theme")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf(ThemeMode.Light, ThemeMode.Dark, ThemeMode.System).forEachIndexed { index, mode ->
+                SegmentedButton(selected = theme == mode, onClick = { onTheme(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(mode.label) }
+            }
+        }
+        Text("Navigation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text("Choose how you want to move around your TV.")
+        listOf("Choose for me", "D-pad", "Touchpad", "Hybrid").forEach { option ->
+            Surface(
+                onClick = { onNavigation(option) },
+                shape = RoundedCornerShape(16.dp),
+                color = if (navigation == option) MaterialTheme.colorScheme.secondaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(option, Modifier.weight(1f))
+                    if (navigation == option) Icon(Icons.Outlined.Check, null)
+                }
+            }
+        }
+        Text("Dynamic colour follows your Android system palette where supported.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

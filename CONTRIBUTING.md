@@ -1,55 +1,35 @@
-# Contributing
+# Contributing to Pollux
 
-Thank you for your interest in contributing to Google TV Remote.
+Thanks for your interest in Pollux. The project is in early implementation, and device compatibility must be verified rather than assumed.
 
-The project is in planning / early development. The first priority is to establish a reliable native Android baseline and validate device compatibility before accepting changes that depend on undocumented device behaviour.
+## Development setup
 
-## Before contributing
+- Android Studio with Android SDK Platform 37
+- JDK 17
+- Android Gradle Plugin 9.1.1 / Gradle 9.3.1
+- Kotlin 2.2.10
 
-- Check the README and existing issues to understand the current scope.
-- For substantial changes, open an issue first so the approach can be discussed.
-- Keep changes focused and explain the user problem they solve.
-- Do not claim device or protocol support without testing it on the relevant hardware.
-- Do not commit signing keys, local configuration, credentials, pairing secrets, or private device data.
+Open the repository in Android Studio and sync the Gradle project. The Gradle wrapper and first manual-only CI workflow will be added as the build setup is completed.
 
-## Development workflow
+## Project principles
 
-The Android project structure, supported Android Studio / JDK / Gradle versions, build commands, and test commands have not yet been established. These instructions will be completed when the initial Gradle project is committed.
+- Keep the UI independent from device protocol implementations.
+- Keep Android TV Remote and Google Cast behind separate provider interfaces.
+- Keep shared device and remote-layout models platform-independent.
+- Gate controls by device capabilities.
+- Do not claim support without testing on the relevant physical device and firmware.
+- Request microphone, overlay and other sensitive permissions only when needed.
+- Never log pairing PINs, certificates, keys or other credentials.
+- Preserve accessibility and one-handed usability.
 
-Until then:
+## Compatibility reports
 
-1. Discuss proposed work in a GitHub issue.
-2. Keep implementation proposals aligned with the documented local-first architecture.
-3. Include screenshots or recordings for UI changes where practical.
-4. Include device model, Android / Google TV version, protocol, and test result for compatibility-related changes.
-5. Describe known limitations and reproduction steps for bug reports.
+Include the exact device model, firmware, Android / Google TV version, Android TV Remote Service version where available, network setup, Pollux build and reproduction steps. Keep failures and partial results in the report. Do not post pairing credentials or private keys.
 
 ## Pull requests
 
-A pull request should include:
-
-- A concise description of the change and its motivation.
-- Linked issue, if one exists.
-- Screenshots for visible UI changes.
-- Tests performed and their results.
-- A clear list of devices and versions tested, where relevant.
-- Any compatibility, privacy, permission, or security implications.
-
-Do not mark a feature as universally supported based on a single device.
-
-## Code and design principles
-
-- Prefer Kotlin, Jetpack Compose, and Material 3 for native app work.
-- Keep device protocols behind provider interfaces; avoid coupling UI components directly to protocol implementations.
-- Treat Google Cast media-session control and Android TV remote control as distinct capabilities.
-- Request Android permissions only when the related feature is used.
-- Keep network operations local to the user's network unless a future, explicitly documented feature requires otherwise.
-- Preserve accessibility, one-handed usability, and system/dynamic-colour behaviour.
-
-## Security and responsible disclosure
-
-Do not publish pairing credentials, private keys, network captures containing secrets, or personally identifying device information in issues. For a suspected security vulnerability, avoid posting exploit details publicly; contact the repository maintainer privately through GitHub.
+Include the problem being solved, implementation notes, tests performed, screenshots for UI changes, device details where relevant, and privacy or permission implications.
 
 ## License
 
-By contributing, you agree that your contributions are provided under the repository's Apache License 2.0, subject to its terms.
+Contributions are provided under the repository's Apache License 2.0, subject to its terms.
