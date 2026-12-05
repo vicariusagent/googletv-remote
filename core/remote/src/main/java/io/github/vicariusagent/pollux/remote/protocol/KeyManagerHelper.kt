@@ -2,9 +2,12 @@ package io.github.vicariusagent.pollux.remote.protocol
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import java.math.BigInteger
+import java.security.KeyFactory
 import java.security.KeyPairGenerator
+import java.security.PrivateKey
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -61,7 +64,7 @@ object KeyManagerHelper {
         clientName: String = "Pollux",
         host: String
     ): SSLContext {
-        ensureClientIdentity(clientName)
+        ensureClientIdentity(context, clientName)
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
         val keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
             init(keyStore, null)
@@ -97,23 +100,52 @@ object KeyManagerHelper {
     }
 
     fun getClientCertificate(context: Context): X509Certificate {
-        ensureClientIdentity("Pollux")
+        ensureClientIdentity(context, "Pollux")
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
         return keyStore.getCertificate(KEY_ALIAS) as? X509Certificate
             ?: throw IllegalStateException("Pollux client certificate is unavailable")
     }
 
-    private fun ensureClientIdentity(clientName: String) {
+    private fun ensureClientIdentity(context: Context, clientName: String) {
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        if (keyStore.containsAlias(KEY_ALIAS)) return
+        if (keyStore.containsAlias(KEY_ALIAS)) {
+            val existingKey = keyStore.getKey(KEY_ALIAS, null) as? PrivateKey
+            val tlsCompatible = existingKey?.let { privateKey ->
+                runCatching {
+                    val info = KeyFactory.getInstance(privateKey.algorithm, KEYSTORE_PROVIDER)
+                        .getKeySpec(privateKey, KeyInfo::class.java)
+                    val requiredPurposes = KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_ENCRYPT
+                    info.purposes and requiredPurposes == requiredPurposes &&
+                        info.encryptionPaddings.contains(KeyProperties.ENCRYPTION_PADDING_NONE)
+                }.getOrDefault(false)
+            } ?: false
+
+            if (tlsCompatible) return
+
+            // Older Pollux builds created a sign-only key. Conscrypt needs raw RSA
+            // (RSA/ECB/NoPadding) for TLS client authentication, so rotate that key.
+            // The TV has the old public key paired; remove those records so the user
+            // is prompted to pair again with the new client identity.
+            keyStore.deleteEntry(KEY_ALIAS)
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        }
 
         val now = System.currentTimeMillis()
         val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, KEYSTORE_PROVIDER)
         generator.initialize(
-            KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_SIGN)
+            KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_ENCRYPT
+            )
                 .setKeySize(2048)
                 .setDigests(KeyProperties.DIGEST_SHA256)
                 .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+                // Conscrypt may perform the RSA client-auth operation through a raw
+                // RSA cipher; explicitly permit NoPadding on the Keystore key.
+                .setEncryptionPaddings(
+                    KeyProperties.ENCRYPTION_PADDING_NONE,
+                    KeyProperties.ENCRYPTION_PADDING_RSA_PKCS1
+                )
                 .setCertificateSubject(X500Principal("CN=$clientName"))
                 .setCertificateSerialNumber(BigInteger.valueOf(now.coerceAtLeast(1L)))
                 .setCertificateNotBefore(Date(now - 86_400_000L))
