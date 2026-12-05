@@ -152,21 +152,21 @@ class FloatingRemoteService : Service() {
         panel.addView(statusText)
 
         if (expanded) {
-            panel.addView(remoteRow(button("↑") { send(RemoteCommand.UP) }))
+            panel.addView(remoteRow(button("↑", onClick = { send(RemoteCommand.UP) })))
             panel.addView(remoteRow(
-                button("←") { send(RemoteCommand.LEFT) },
-                button("OK") { send(RemoteCommand.SELECT) },
-                button("→") { send(RemoteCommand.RIGHT) }
+                button("←", onClick = { send(RemoteCommand.LEFT) }),
+                button("OK", onClick = { send(RemoteCommand.SELECT) }),
+                button("→", onClick = { send(RemoteCommand.RIGHT) })
             ))
-            panel.addView(remoteRow(button("↓") { send(RemoteCommand.DOWN) }))
+            panel.addView(remoteRow(button("↓", onClick = { send(RemoteCommand.DOWN) })))
             panel.addView(remoteRow(
-                button("Back") { send(RemoteCommand.BACK) },
-                button("Home") { send(RemoteCommand.HOME) }
+                button("Back", onClick = { send(RemoteCommand.BACK) }),
+                button("Home", onClick = { send(RemoteCommand.HOME) })
             ))
             panel.addView(remoteRow(
-                button("Vol −") { send(RemoteCommand.VOLUME_DOWN) },
-                button("Vol +") { send(RemoteCommand.VOLUME_UP) },
-                button("Mute") { send(RemoteCommand.MUTE) }
+                button("Vol −", onClick = { send(RemoteCommand.VOLUME_DOWN) }),
+                button("Vol +", onClick = { send(RemoteCommand.VOLUME_UP) }),
+                button("Mute", onClick = { send(RemoteCommand.MUTE) })
             ))
             val shortcuts = loadShortcutButtons()
             if (shortcuts.isNotEmpty()) {
