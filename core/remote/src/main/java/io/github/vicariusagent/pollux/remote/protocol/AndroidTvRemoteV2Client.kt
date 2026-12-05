@@ -76,6 +76,8 @@ class AndroidTvRemoteV2Client(
         /** TVs drop short voice payloads, so the last chunk is padded with silence to a full one. */
         private const val VOICE_CHUNK_MIN_BYTES = 20 * 1024
         private const val VOICE_BEGIN_TIMEOUT_MS = 2500L
+        /** Pairing waits for a human to read and enter the on-screen code. */
+        private const val PAIRING_SOCKET_TIMEOUT_MS = 120_000
 
         // The TV acknowledges each text edit with a new field counter. Edits sent before that
         // carry a stale counter and get mangled, so they're queued until the ack (or a timeout).
@@ -219,6 +221,15 @@ class AndroidTvRemoteV2Client(
 
             _status.value = ConnectionStatus.Connecting("Configuring session...")
             readRemoteLoop(inputStream, gen)
+            if (gen == sessionGen) {
+                runCatching { socket.close() }
+                if (remoteSocket === socket) {
+                    remoteSocket = null
+                    remoteOut = null
+                }
+                sendChannel.close()
+                sendJob?.cancel()
+            }
 
         } catch (e: Exception) {
             if (gen != sessionGen) return // superseded by a newer session
@@ -242,6 +253,7 @@ class AndroidTvRemoteV2Client(
         try {
             val sslContext = KeyManagerHelper.getOrCreateSslContext(context, CLIENT_NAME, host)
             val socket = sslContext.socketFactory.createSocket() as SSLSocket
+            socket.soTimeout = PAIRING_SOCKET_TIMEOUT_MS
             socket.connect(InetSocketAddress(host, DEFAULT_PAIR_PORT), 5000)
             socket.startHandshake()
 
