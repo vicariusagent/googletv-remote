@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 
 /** User-started always-on-top mini remote. It shares the process-wide TV connection. */
 class FloatingRemoteService : Service() {
@@ -151,6 +152,19 @@ class FloatingRemoteService : Service() {
                 button("Vol +") { send(RemoteCommand.VOLUME_UP) },
                 button("Mute") { send(RemoteCommand.MUTE) }
             ))
+            val shortcuts = loadShortcutButtons()
+            if (shortcuts.isNotEmpty()) {
+                val heading = TextView(this).apply {
+                    text = "Shortcuts"
+                    setTextColor(Color.LTGRAY)
+                    textSize = 11f
+                    setPadding(dp(8), dp(8), dp(8), dp(2))
+                }
+                panel.addView(heading)
+                shortcuts.chunked(3).forEach { row ->
+                    panel.addView(remoteRow(*row.toTypedArray()))
+                }
+            }
         } else {
             val hint = TextView(this).apply {
                 text = "Tap + to expand"
@@ -219,10 +233,58 @@ class FloatingRemoteService : Service() {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
             buttons.forEach { addView(it, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                 setMargins(dp(3), dp(3), dp(3), dp(3))
             }) }
         }
+
+    private fun loadShortcutButtons(): List<Button> {
+        val saved = getSharedPreferences("pollux_remote_layout", MODE_PRIVATE).getString("shortcuts", null)
+            ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(saved)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val label = item.optString("name", "Shortcut")
+                val tap = item.optString("tap", "Not assigned")
+                val hold = item.optString("hold", "Not assigned")
+                Button(this).apply {
+                    text = label
+                    textSize = 10f
+                    minHeight = dp(42)
+                    setOnClickListener { runShortcut(tap) }
+                    setOnLongClickListener { runShortcut(hold); true }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun runShortcut(action: String) {
+        val provider = RemoteRuntime.get(applicationContext)
+        serviceScope.launch {
+            runCatching {
+                when (action) {
+                    "YouTube" -> provider.launchApp("com.google.android.youtube.tv")
+                    "Netflix" -> provider.launchApp("com.netflix.ninja")
+                    "Prime Video" -> provider.launchApp("com.amazon.amazonvideo.livingroom")
+                    "Home" -> provider.send(RemoteCommand.HOME)
+                    "Back" -> provider.send(RemoteCommand.BACK)
+                    "Power" -> provider.send(RemoteCommand.POWER)
+                    "Play / Pause" -> provider.send(RemoteCommand.PLAY_PAUSE)
+                    "Rewind" -> provider.send(RemoteCommand.REWIND)
+                    "Fast forward" -> provider.send(RemoteCommand.FAST_FORWARD)
+                    "Volume Up" -> provider.send(RemoteCommand.VOLUME_UP)
+                    "Volume Down" -> provider.send(RemoteCommand.VOLUME_DOWN)
+                    "Mute" -> provider.send(RemoteCommand.MUTE)
+                    else -> if (action.startsWith("App:")) provider.launchApp(action.removePrefix("App:"))
+                }
+            }
+        }
+    }
 
     private fun button(label: String, command: RemoteCommand? = null, onClick: (() -> Unit)? = null): Button =
         Button(this).apply {

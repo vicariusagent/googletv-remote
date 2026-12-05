@@ -53,7 +53,7 @@ The UI must not depend directly on device protocols. Android TV Remote and Cast 
 - Pairing PIN dialog and initial D-pad, Home/Back, media, volume and text-entry controls are wired to the provider.
 - Cast UI exposes receiver selection, playback/pause and session ending.
 - Shortcut layouts persist locally; buttons support custom labels, package-ID app launch, tap/long-press actions, reorder and removal.
-- Floating Remote is an opt-in special-use foreground service with overlay permission gating, drag/edge snap, collapse/expand and D-pad/system buttons. It shares the process-wide remote provider and remembered last device.
+- Floating Remote is an opt-in special-use foreground service with overlay permission gating, drag/edge snap, collapse/expand and D-pad/system buttons and saved app shortcuts. It shares the process-wide remote provider and remembered last device.
 - D-pad, swipe touchpad and hybrid navigation are wired; navigation and theme preferences persist locally.
 - The selected TV is remembered and the provider retries dropped connections with bounded backoff.
 - Compilation and physical-device verification remain outstanding.
