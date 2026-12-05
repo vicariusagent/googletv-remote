@@ -216,6 +216,11 @@ class AndroidTvRemoteProvider(
 
     suspend fun startVoice(): Int? = client.startVoice()
 
+    fun acceptVoice(sessionId: Int) = client.acceptVoice(sessionId)
+
+    val voiceRequests
+        get() = client.voiceRequests
+
     fun sendVoice(samples: ByteArray, length: Int) = client.sendVoice(samples, length)
 
     fun endVoice() = client.endVoice()
