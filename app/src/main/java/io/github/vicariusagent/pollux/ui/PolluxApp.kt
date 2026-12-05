@@ -81,6 +81,9 @@ private data class ShortcutSlot(val name: String, val tap: String, val hold: Str
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PolluxApp() {
+    val context = LocalContext.current
+    val castProvider = remember(context) { GoogleCastMediaProvider(context) }
+    DisposableEffect(castProvider) { onDispose { castProvider.release() } }
     var destination by remember { mutableStateOf(Destination.Remote) }
     var themeMode by remember { mutableStateOf(ThemeMode.System) }
     var navigationMode by remember { mutableStateOf("Choose for me") }
@@ -126,7 +129,7 @@ fun PolluxApp() {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (destination) {
                     Destination.Remote -> RemoteScreen { destination = Destination.Devices }
-                    Destination.Devices -> DevicesScreen()
+                    Destination.Devices -> DevicesScreen(castProvider)
                     Destination.Apps -> AppsScreen()
                     Destination.Customise -> CustomiseScreen(
                         slots = slots,
@@ -234,12 +237,10 @@ private fun ActionKey(label: String, icon: ImageVector, modifier: Modifier = Mod
 }
 
 @Composable
-private fun DevicesScreen() {
+private fun DevicesScreen(castProvider: GoogleCastMediaProvider) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val castProvider = remember(context) { GoogleCastMediaProvider(context) }
     val castSession by castProvider.activeSession.collectAsState()
-    DisposableEffect(castProvider) { onDispose { castProvider.release() } }
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var devices by remember { mutableStateOf(emptyList<io.github.vicariusagent.pollux.model.PolluxDevice>()) }

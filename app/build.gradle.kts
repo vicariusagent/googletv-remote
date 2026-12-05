@@ -8,7 +8,7 @@ android {
     defaultConfig {
         applicationId = "io.github.vicariusagent.pollux"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
     }

@@ -2,7 +2,7 @@
 
 **Pollux** is a free, open-source native Android remote for compatible Google TV and Android TV devices, with Google Cast media controls.
 
-> **Development status: early implementation.** The Android project foundation, local Android TV Remote service discovery, and Cast Sender SDK integration are being established. Secure pairing, live TV commands, complete media controls and Floating Remote are not yet claimed as fully working until built and tested on physical devices.
+> **Development status: early implementation.** The Android project foundation, Android TV Remote v2 discovery/client protocol, Android Keystore-backed pairing identity, per-TV certificate pinning and Cast Sender SDK integration are in place in the codebase. The complete pairing flow still needs UI wiring, a successful build and physical-device verification. Floating Remote is not yet implemented.
 
 ## Product direction
 
@@ -29,7 +29,7 @@ See [the tested-device matrix](docs/TESTED_DEVICES.md) for physical test results
 
 - app — Compose application and navigation
 - core/model — platform-independent device, capability, command and layout models
-- core/remote — Android TV Remote discovery, pairing and control
+- core/remote — Android TV Remote discovery, pairing, TLS client and commands
 - core/cast — Cast discovery and media-session controls
 - core/designsystem — Pollux Material 3 theme
 
@@ -45,9 +45,13 @@ Open the repository in Android Studio and sync the Gradle project using the chec
 
 See [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md) for the confirmed setup, architecture, implementation order and compatibility guardrails.
 
-## Privacy
+## Privacy and security
 
-Pollux is designed for local-network operation. Sensitive permissions will be requested only when their associated features are enabled. Pairing credentials must be protected and never logged. There is no Pollux cloud account or backend in the current plan.
+Pollux is designed for local-network operation. The Android TV Remote client identity is generated and retained by Android Keystore. TV server certificate fingerprints are pinned after successful PIN pairing. Pairing PINs and protocol payloads containing typed text are not logged. App backup is disabled so paired-device state cannot be restored without its Keystore identity. There is no Pollux cloud account or backend in the current plan.
+
+## Third-party code
+
+The Android TV Remote v2 protocol client is adapted from the Apache-2.0-licensed Android TV Remote project. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the included third-party license text.
 
 ## License and affiliation
 
