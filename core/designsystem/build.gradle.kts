@@ -4,7 +4,7 @@ plugins {
 }
 android {
     namespace = "io.github.vicariusagent.pollux.designsystem"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig { minSdk = 29 }
     buildFeatures { compose = true }
     compileOptions {

@@ -48,7 +48,7 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
           set -o pipefail
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36"
 
       - name: Configure Gradle
         uses: gradle/actions/setup-gradle@v4

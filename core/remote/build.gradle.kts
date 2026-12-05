@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "io.github.vicariusagent.pollux.remote"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig { minSdk = 29 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
