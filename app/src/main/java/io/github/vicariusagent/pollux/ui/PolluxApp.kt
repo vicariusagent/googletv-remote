@@ -261,7 +261,8 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, onFind: () -> 
             },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch { remoteProvider.sendText(typedText) }
+                    val textToSend = typedText
+                    scope.launch { remoteProvider.sendText(textToSend) }
                     typedText = ""
                     keyboardOpen = false
                 }) { Text("Send") }
@@ -459,7 +460,8 @@ private fun DevicesScreen(
                     Text("Enter the six-character code displayed on your TV.")
                     OutlinedTextField(
                         value = pairingPin,
-                        onValueChange = { pairingPin = it.filter { char -> char.isLetterOrDigit() }.uppercase().take(6) },
+                        onValueChange = { pairingPin = it.filter { char -> char in '0'..'9' || char.uppercaseChar() in 'A'..'F' }.uppercase().take(6) },
+                        enabled = !pairingInProgress,
                         label = { Text("TV pairing code") },
                         singleLine = true
                     )
@@ -469,10 +471,11 @@ private fun DevicesScreen(
                 TextButton(
                     enabled = pairingPin.length == 6 && !pairingInProgress,
                     onClick = {
+                        val pinToSend = pairingPin
                         pairingInProgress = true
                         pairingError = null
                         scope.launch {
-                            try { remoteProvider.pair(pairingDevice, pairingPin) }
+                            try { remoteProvider.pair(pairingDevice, pinToSend) }
                             catch (error: Exception) { pairingError = error.message ?: "Pairing failed" }
                             finally { pairingInProgress = false }
                         }

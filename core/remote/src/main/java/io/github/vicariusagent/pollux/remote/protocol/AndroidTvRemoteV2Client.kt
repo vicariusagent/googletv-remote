@@ -240,7 +240,7 @@ class AndroidTvRemoteV2Client(
     private suspend fun startPairingFlow(host: String) = withContext(Dispatchers.IO) {
         _status.value = ConnectionStatus.Connecting("Initiating pairing on port $DEFAULT_PAIR_PORT...")
         try {
-            val sslContext = KeyManagerHelper.getOrCreateSslContext(context, CLIENT_NAME)
+            val sslContext = KeyManagerHelper.getOrCreateSslContext(context, CLIENT_NAME, host)
             val socket = sslContext.socketFactory.createSocket() as SSLSocket
             socket.connect(InetSocketAddress(host, DEFAULT_PAIR_PORT), 5000)
             socket.startHandshake()
