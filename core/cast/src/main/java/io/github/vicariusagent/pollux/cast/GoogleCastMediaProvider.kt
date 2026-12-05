@@ -40,9 +40,11 @@ class GoogleCastMediaProvider(context: Context) : CastMediaProvider {
     }
 
     fun release() {
-        observedClient?.unregisterCallback(mediaListener)
+        runCatching { observedClient?.unregisterCallback(mediaListener) }
         observedClient = null
-        castContext.sessionManager.removeSessionManagerListener(sessionListener, CastSession::class.java)
+        runCatching {
+            castContext.sessionManager.removeSessionManagerListener(sessionListener, CastSession::class.java)
+        }
         mutableSession.value = null
     }
 
@@ -52,25 +54,27 @@ class GoogleCastMediaProvider(context: Context) : CastMediaProvider {
     }
 
     override suspend fun play() {
-        observedClient()?.play()
+        runCatching { observedClient()?.play() }
         refresh()
     }
 
     override suspend fun pause() {
-        observedClient()?.pause()
+        runCatching { observedClient()?.pause() }
         refresh()
     }
 
     override suspend fun seekTo(positionMs: Long) {
-        observedClient()?.seek(positionMs.coerceAtLeast(0L))
+        runCatching { observedClient()?.seek(positionMs.coerceAtLeast(0L)) }
     }
 
     override suspend fun setVolume(volume: Float) {
-        castContext.sessionManager.currentCastSession?.setVolume(volume.coerceIn(0f, 1f).toDouble())
+        runCatching {
+            castContext.sessionManager.currentCastSession?.setVolume(volume.coerceIn(0f, 1f).toDouble())
+        }
     }
 
     override suspend fun endSession() {
-        castContext.sessionManager.endCurrentSession(true)
+        runCatching { castContext.sessionManager.endCurrentSession(true) }
         detach()
     }
 
@@ -80,9 +84,9 @@ class GoogleCastMediaProvider(context: Context) : CastMediaProvider {
     private fun attach(session: CastSession) {
         val client = session.remoteMediaClient
         if (observedClient !== client) {
-            observedClient?.unregisterCallback(mediaListener)
+            runCatching { observedClient?.unregisterCallback(mediaListener) }
             observedClient = client
-            client?.registerCallback(mediaListener)
+            runCatching { client?.registerCallback(mediaListener) }
         }
         refresh()
     }
@@ -94,24 +98,28 @@ class GoogleCastMediaProvider(context: Context) : CastMediaProvider {
     }
 
     private fun refresh() {
-        val session = castContext.sessionManager.currentCastSession
-        val client = session?.remoteMediaClient
-        if (session == null || client == null) {
+        runCatching {
+            val session = castContext.sessionManager.currentCastSession
+            val client = session?.remoteMediaClient
+            if (session == null || client == null) {
+                mutableSession.value = null
+                return
+            }
+            val status = client.mediaStatus
+            val info = status?.mediaInfo
+            val device = session.castDevice
+            mutableSession.value = CastMediaSession(
+                deviceId = device?.deviceId.orEmpty(),
+                deviceName = device?.friendlyName ?: "Cast device",
+                title = info?.metadata?.getString(com.google.android.gms.cast.MediaMetadata.KEY_TITLE),
+                subtitle = info?.metadata?.getString(com.google.android.gms.cast.MediaMetadata.KEY_SUBTITLE),
+                imageUrl = info?.metadata?.images?.firstOrNull()?.url?.toString(),
+                isPlaying = status?.playerState == MediaStatus.PLAYER_STATE_PLAYING,
+                positionMs = client.approximateStreamPosition.coerceAtLeast(0L),
+                durationMs = info?.streamDuration?.coerceAtLeast(0L) ?: 0L
+            )
+        }.onFailure {
             mutableSession.value = null
-            return
         }
-        val status = client.mediaStatus
-        val info = status?.mediaInfo
-        val device = session.castDevice
-        mutableSession.value = CastMediaSession(
-            deviceId = device?.deviceId.orEmpty(),
-            deviceName = device?.friendlyName ?: "Cast device",
-            title = info?.metadata?.getString(com.google.android.gms.cast.MediaMetadata.KEY_TITLE),
-            subtitle = info?.metadata?.getString(com.google.android.gms.cast.MediaMetadata.KEY_SUBTITLE),
-            imageUrl = info?.metadata?.images?.firstOrNull()?.url?.toString(),
-            isPlaying = status?.playerState == MediaStatus.PLAYER_STATE_PLAYING,
-            positionMs = client.approximateStreamPosition.coerceAtLeast(0L),
-            durationMs = info?.streamDuration?.coerceAtLeast(0L) ?: 0L
-        )
     }
 }
