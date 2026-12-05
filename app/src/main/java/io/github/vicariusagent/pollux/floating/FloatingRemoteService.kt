@@ -341,7 +341,7 @@ class FloatingRemoteService : Service() {
         connectionObserver?.cancel()
         val provider = RemoteRuntime.get(applicationContext)
         connectionObserver = serviceScope.launch(Dispatchers.Main.immediate) {
-            provider.connectionState.collect(::renderConnectionState)
+            provider.connectionState.collect { state -> renderConnectionState(state) }
         }
     }
 
