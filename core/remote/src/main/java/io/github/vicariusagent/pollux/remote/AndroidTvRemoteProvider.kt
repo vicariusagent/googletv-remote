@@ -122,6 +122,7 @@ class AndroidTvRemoteProvider(
                     }
                 }
                 if (outcome is ConnectionStatus.Connected || outcome is ConnectionStatus.NeedsPairing) break
+                client.disconnect()
                 connectionRequested = false
                 attempt++
             }
