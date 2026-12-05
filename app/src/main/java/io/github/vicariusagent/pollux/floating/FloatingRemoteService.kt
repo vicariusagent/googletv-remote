@@ -22,7 +22,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.vicariusagent.pollux.model.RemoteCommand
 import io.github.vicariusagent.pollux.remote.RemoteRuntime
+import io.github.vicariusagent.pollux.remote.TvConnectionState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -36,6 +39,9 @@ class FloatingRemoteService : Service() {
     private var overlay: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var expanded = true
+    private var statusText: TextView? = null
+    private val remoteButtons = mutableListOf<Button>()
+    private var connectionObserver: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,6 +56,7 @@ class FloatingRemoteService : Service() {
         }
         startAsForegroundService()
         showOverlay()
+        observeConnection()
         return START_STICKY
     }
 
@@ -104,6 +111,8 @@ class FloatingRemoteService : Service() {
 
     private fun rebuildOverlay() {
         overlay?.let { runCatching { windowManager.removeView(it) } }
+        remoteButtons.clear()
+        statusText = null
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(8), dp(10), dp(10))
@@ -134,6 +143,13 @@ class FloatingRemoteService : Service() {
         header.addView(close, LinearLayout.LayoutParams(dp(42), dp(42)))
         panel.addView(header)
         attachDragHandle(title)
+        statusText = TextView(this).apply {
+            text = "Checking TV connection…"
+            setTextColor(Color.LTGRAY)
+            textSize = 11f
+            setPadding(dp(8), dp(2), dp(8), dp(8))
+        }
+        panel.addView(statusText)
 
         if (expanded) {
             panel.addView(remoteRow(button("↑") { send(RemoteCommand.UP) }))
@@ -256,6 +272,7 @@ class FloatingRemoteService : Service() {
                     text = label
                     textSize = 10f
                     minHeight = dp(42)
+                    remoteButtons.add(this)
                     setOnClickListener { runShortcut(tap) }
                     setOnLongClickListener { runShortcut(hold); true }
                 }
@@ -286,19 +303,44 @@ class FloatingRemoteService : Service() {
         }
     }
 
-    private fun button(label: String, command: RemoteCommand? = null, onClick: (() -> Unit)? = null): Button =
+    private fun button(
+        label: String,
+        command: RemoteCommand? = null,
+        onClick: (() -> Unit)? = null,
+        trackRemote: Boolean = true
+    ): Button =
         Button(this).apply {
             text = label
             textSize = 12f
             minHeight = dp(42)
             setPadding(dp(2), 0, dp(2), 0)
+            if (trackRemote) remoteButtons.add(this)
             setOnClickListener {
                 if (command != null) send(command) else onClick?.invoke()
             }
         }
 
     private fun smallButton(label: String, action: () -> Unit): Button =
-        button(label, onClick = action)
+        button(label, onClick = action, trackRemote = false)
+
+    private fun observeConnection() {
+        connectionObserver?.cancel()
+        val provider = RemoteRuntime.get(applicationContext)
+        connectionObserver = serviceScope.launch(Dispatchers.Main.immediate) {
+            provider.connectionState.collect { state ->
+                val connected = state is TvConnectionState.Connected
+                statusText?.text = when (state) {
+                    is TvConnectionState.Connected -> "Connected · ${state.device.name}"
+                    is TvConnectionState.Connecting -> "Connecting to ${state.device.name}…"
+                    is TvConnectionState.Pairing -> "Pairing with ${state.device.name}"
+                    is TvConnectionState.Failed -> state.reason
+                    TvConnectionState.Disconnected -> "Not connected · open Pollux to connect"
+                    TvConnectionState.Discovering -> "Searching for TVs…"
+                }
+                remoteButtons.forEach { it.isEnabled = connected }
+            }
+        }
+    }
 
     private fun send(command: RemoteCommand) {
         val provider = RemoteRuntime.get(applicationContext)
@@ -310,6 +352,9 @@ class FloatingRemoteService : Service() {
     override fun onDestroy() {
         overlay?.let { view -> runCatching { windowManager.removeView(view) } }
         overlay = null
+        connectionObserver?.cancel()
+        statusText = null
+        remoteButtons.clear()
         serviceJob.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

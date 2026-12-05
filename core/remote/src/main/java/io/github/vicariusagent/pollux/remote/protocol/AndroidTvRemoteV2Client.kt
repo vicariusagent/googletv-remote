@@ -27,6 +27,7 @@ import io.github.vicariusagent.pollux.remote.proto.remote.RemoteTextFieldStatus
 import io.github.vicariusagent.pollux.remote.proto.remote.RemoteVoiceBegin
 import io.github.vicariusagent.pollux.remote.proto.remote.RemoteVoiceEnd
 import io.github.vicariusagent.pollux.remote.proto.remote.RemoteVoicePayload
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,8 @@ class AndroidTvRemoteV2Client(
         /** TVs drop short voice payloads, so the last chunk is padded with silence to a full one. */
         private const val VOICE_CHUNK_MIN_BYTES = 20 * 1024
         private const val VOICE_BEGIN_TIMEOUT_MS = 2500L
+        /** Pairing waits for a human to read and enter the on-screen code. */
+        private const val PAIRING_SOCKET_TIMEOUT_MS = 120_000
 
         // The TV acknowledges each text edit with a new field counter. Edits sent before that
         // carry a stale counter and get mangled, so they're queued until the ack (or a timeout).
@@ -136,6 +139,7 @@ class AndroidTvRemoteV2Client(
     private val _voiceEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override val voiceEnded: SharedFlow<Unit> = _voiceEnded.asSharedFlow()
 
+    @Volatile
     private var voiceBegin: CompletableDeferred<Int>? = null
     @Volatile
     private var voiceSessionId: Int? = null
@@ -170,10 +174,12 @@ class AndroidTvRemoteV2Client(
         }
 
         _status.value = ConnectionStatus.Connecting("Connecting to $host:$DEFAULT_REMOTE_PORT...")
+        var connectingSocket: SSLSocket? = null
 
         try {
             val sslContext = KeyManagerHelper.getOrCreateSslContext(context, CLIENT_NAME, host)
             val socket = sslContext.socketFactory.createSocket() as SSLSocket
+            connectingSocket = socket
             socket.soTimeout = 0 // Infinite read timeout for persistent connection
             socket.keepAlive = true
             socket.tcpNoDelay = true
@@ -210,17 +216,27 @@ class AndroidTvRemoteV2Client(
                         }
                     } catch (e: Exception) {
                         Log.e(TAG, "Error writing message to remote socket: ${e.message}", e)
-                        if (remoteSocket?.isConnected != true) {
-                            break
-                        }
+                        runCatching { remoteSocket?.close() }
+                        break
                     }
                 }
             }
 
             _status.value = ConnectionStatus.Connecting("Configuring session...")
             readRemoteLoop(inputStream, gen)
+            if (gen == sessionGen) {
+                runCatching { socket.close() }
+                if (remoteSocket === socket) {
+                    remoteSocket = null
+                    remoteOut = null
+                }
+                sendChannel.close()
+                sendJob?.cancel()
+            }
 
         } catch (e: Exception) {
+            runCatching { connectingSocket?.close() }
+            if (e is CancellationException) throw e
             if (gen != sessionGen) return // superseded by a newer session
             Log.w(TAG, "Failed to connect to remote service on port $DEFAULT_REMOTE_PORT: ${e.message}")
             val alreadyPaired = KeyManagerHelper.isHostPaired(context, host)
@@ -239,9 +255,12 @@ class AndroidTvRemoteV2Client(
 
     private suspend fun startPairingFlow(host: String) = withContext(Dispatchers.IO) {
         _status.value = ConnectionStatus.Connecting("Initiating pairing on port $DEFAULT_PAIR_PORT...")
+        var pairingAttemptSocket: SSLSocket? = null
         try {
             val sslContext = KeyManagerHelper.getOrCreateSslContext(context, CLIENT_NAME, host)
             val socket = sslContext.socketFactory.createSocket() as SSLSocket
+            pairingAttemptSocket = socket
+            socket.soTimeout = PAIRING_SOCKET_TIMEOUT_MS
             socket.connect(InetSocketAddress(host, DEFAULT_PAIR_PORT), 5000)
             socket.startHandshake()
 
@@ -325,6 +344,9 @@ class AndroidTvRemoteV2Client(
             _status.value = ConnectionStatus.NeedsPairing()
 
         } catch (e: Exception) {
+            runCatching { pairingAttemptSocket?.close() }
+            closePairingSocket()
+            if (e is CancellationException) throw e
             Log.e(TAG, "Error during pairing initialization: ${e.message}", e)
             closePairingSocket()
             _status.value = ConnectionStatus.Error("Pairing initiation failed: ${e.localizedMessage}")
@@ -378,8 +400,9 @@ class AndroidTvRemoteV2Client(
             }
 
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to finish pairing: ${e.message}", e)
             closePairingSocket()
+            if (e is CancellationException) throw e
+            Log.e(TAG, "Failed to finish pairing: ${e.message}", e)
             _status.value = ConnectionStatus.Error("Incorrect PIN or pairing failed: ${e.localizedMessage}")
         }
     }
@@ -690,27 +713,30 @@ class AndroidTvRemoteV2Client(
         val pending = CompletableDeferred<Int>()
         voiceBegin = pending
         // KEYCODE_SEARCH asks the TV to open a voice session; it answers with remote_voice_begin.
-        sendKey(RemoteKey.SEARCH)
-        val sessionId = withTimeoutOrNull(VOICE_BEGIN_TIMEOUT_MS) { pending.await() }
-        voiceBegin = null
+        val sessionId = try {
+            sendKey(RemoteKey.SEARCH)
+            withTimeoutOrNull(VOICE_BEGIN_TIMEOUT_MS) { pending.await() }
+        } finally {
+            if (voiceBegin === pending) voiceBegin = null
+        }
         if (sessionId == null) {
             Log.w(TAG, "TV did not open a voice session")
             return null
         }
+        voiceSessionId = sessionId
         sendRaw(RemoteMessage.newBuilder().apply {
             remoteVoiceBegin = RemoteVoiceBegin.newBuilder().setSessionId(sessionId).build()
         }.build())
-        voiceSessionId = sessionId
         Log.i(TAG, "Voice session $sessionId open")
         return sessionId
     }
 
     override fun acceptVoice(sessionId: Int) {
         if (voiceSessionId != null) return
+        voiceSessionId = sessionId
         sendRaw(RemoteMessage.newBuilder().apply {
             remoteVoiceBegin = RemoteVoiceBegin.newBuilder().setSessionId(sessionId).build()
         }.build())
-        voiceSessionId = sessionId
         Log.i(TAG, "Voice session $sessionId accepted")
     }
 
