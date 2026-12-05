@@ -1,12 +1,18 @@
 package io.github.vicariusagent.pollux.ui
 
+import android.Manifest
 import android.content.Intent
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.util.Log
 import android.widget.TextView
 import android.net.Uri
 import android.provider.Settings as SystemSettings
 import io.github.vicariusagent.pollux.floating.FloatingRemoteService
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -86,7 +92,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -241,6 +252,84 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
     val connected = connection is TvConnectionState.Connected
     var keyboardOpen by remember { mutableStateOf(false) }
     var typedText by remember { mutableStateOf("") }
+    var voiceRecording by remember { mutableStateOf(false) }
+    var voiceError by remember { mutableStateOf<String?>(null) }
+    var voiceJob by remember { mutableStateOf<Job?>(null) }
+
+    fun startVoiceCapture() {
+        if (!connected) return
+        if (!remoteProvider.supportsVoice) {
+            voiceError = "This TV does not advertise voice input support."
+            return
+        }
+        voiceError = null
+        voiceJob = scope.launch {
+            try {
+                val session = remoteProvider.startVoice()
+                if (session == null) {
+                    voiceError = "The TV did not open a voice-search session."
+                    return@launch
+                }
+                voiceRecording = true
+                withContext(Dispatchers.IO) {
+                    val minimum = AudioRecord.getMinBufferSize(
+                        8_000,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    if (minimum <= 0) throw IllegalStateException("The microphone audio format is unavailable.")
+                    val recorder = AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        8_000,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        maxOf(minimum, 20 * 1024)
+                    )
+                    try {
+                        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                            throw IllegalStateException("Could not initialise the microphone.")
+                        }
+                        recorder.startRecording()
+                        val buffer = ByteArray(maxOf(minimum, 20 * 1024))
+                        while (currentCoroutineContext().isActive) {
+                            val count = recorder.read(buffer, 0, buffer.size)
+                            if (count > 0) {
+                                remoteProvider.sendVoice(buffer.copyOf(count), count)
+                            } else if (count < 0) {
+                                throw IllegalStateException("Microphone capture failed (code $count).")
+                            }
+                        }
+                    } finally {
+                        runCatching {
+                            if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+                        }
+                        recorder.release()
+                    }
+                }
+            } catch (error: Exception) {
+                if (error !is kotlinx.coroutines.CancellationException) {
+                    voiceError = error.message ?: "Voice search failed."
+                }
+            } finally {
+                remoteProvider.endVoice()
+                voiceRecording = false
+                voiceJob = null
+            }
+        }
+    }
+
+    val microphonePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startVoiceCapture() else voiceError = "Microphone permission is needed for voice search."
+    }
+
+    fun stopVoiceCapture() {
+        voiceJob?.cancel()
+        remoteProvider.endVoice()
+        voiceRecording = false
+        voiceJob = null
+    }
 
     fun dispatchShortcut(action: String) {
         when (action) {
@@ -333,6 +422,20 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
                 Touchpad(enabled = connected) { command ->
                     scope.launch { remoteProvider.send(command) }
                 }
+            }
+        }
+        if (connected && remoteProvider.supportsVoice) {
+            item {
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (voiceRecording) stopVoiceCapture()
+                        else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                ) {
+                    Text(if (voiceRecording) "Stop voice search" else "Voice search")
+                }
+                voiceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }
         item {
