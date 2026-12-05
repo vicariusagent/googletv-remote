@@ -37,7 +37,7 @@ See [the tested-device matrix](docs/TESTED_DEVICES.md) for physical test results
 
 - Android Studio with Android SDK Platform 37
 - JDK 17
-- Android Gradle Plugin 9.1.1 and Gradle 9.3.1
+- Android Gradle Plugin 9.4.1 and Gradle 9.8.1
 
 Open the repository in Android Studio and sync the Gradle project. A Gradle wrapper and the first manual-only GitHub Actions workflow will be added as the build setup is completed.
 

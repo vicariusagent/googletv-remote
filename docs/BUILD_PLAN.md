@@ -52,6 +52,6 @@ The UI must not depend directly on device protocols. Android TV remote and Cast 
 
 ## Initial toolchain
 
-Android Gradle Plugin 9.1.1, Gradle 9.3.1, Java 17, Kotlin 2.2.10, Compose BOM 2026.11.01 and Google Cast Android Sender 23.0.0. Version alignment will be verified by the first CI build.
+Android Gradle Plugin 9.4.1, Gradle 9.8.1, Java 17, Kotlin 2.5.0, Compose BOM 2026.11.01 and Google Cast Android Sender 23.0.0. Version alignment will be verified by the first CI build.
 
 GitHub Actions is deliberately not configured to run on push during implementation.

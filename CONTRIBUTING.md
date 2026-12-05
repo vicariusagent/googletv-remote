@@ -6,8 +6,8 @@ Thanks for your interest in Pollux. The project is in early implementation, and 
 
 - Android Studio with Android SDK Platform 37
 - JDK 17
-- Android Gradle Plugin 9.1.1 / Gradle 9.3.1
-- Kotlin 2.2.10
+- Android Gradle Plugin 9.4.1 / Gradle 9.8.1
+- Kotlin 2.5.0
 
 Open the repository in Android Studio and sync the Gradle project. The Gradle wrapper and first manual-only CI workflow will be added as the build setup is completed.
 
