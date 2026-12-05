@@ -27,6 +27,7 @@ import io.github.vicariusagent.pollux.remote.proto.remote.RemoteTextFieldStatus
 import io.github.vicariusagent.pollux.remote.proto.remote.RemoteVoiceBegin
 import io.github.vicariusagent.pollux.remote.proto.remote.RemoteVoiceEnd
 import io.github.vicariusagent.pollux.remote.proto.remote.RemoteVoicePayload
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -172,10 +173,12 @@ class AndroidTvRemoteV2Client(
         }
 
         _status.value = ConnectionStatus.Connecting("Connecting to $host:$DEFAULT_REMOTE_PORT...")
+        var connectingSocket: SSLSocket? = null
 
         try {
             val sslContext = KeyManagerHelper.getOrCreateSslContext(context, CLIENT_NAME, host)
             val socket = sslContext.socketFactory.createSocket() as SSLSocket
+            connectingSocket = socket
             socket.soTimeout = 0 // Infinite read timeout for persistent connection
             socket.keepAlive = true
             socket.tcpNoDelay = true
@@ -232,7 +235,9 @@ class AndroidTvRemoteV2Client(
             }
 
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             if (gen != sessionGen) return // superseded by a newer session
+            runCatching { connectingSocket?.close() }
             Log.w(TAG, "Failed to connect to remote service on port $DEFAULT_REMOTE_PORT: ${e.message}")
             val alreadyPaired = KeyManagerHelper.isHostPaired(context, host)
             if (!alreadyPaired && (e is SSLException || e.cause is SSLException || e.message?.contains("handshake", ignoreCase = true) == true)) {
@@ -250,9 +255,11 @@ class AndroidTvRemoteV2Client(
 
     private suspend fun startPairingFlow(host: String) = withContext(Dispatchers.IO) {
         _status.value = ConnectionStatus.Connecting("Initiating pairing on port $DEFAULT_PAIR_PORT...")
+        var pairingAttemptSocket: SSLSocket? = null
         try {
             val sslContext = KeyManagerHelper.getOrCreateSslContext(context, CLIENT_NAME, host)
             val socket = sslContext.socketFactory.createSocket() as SSLSocket
+            pairingAttemptSocket = socket
             socket.soTimeout = PAIRING_SOCKET_TIMEOUT_MS
             socket.connect(InetSocketAddress(host, DEFAULT_PAIR_PORT), 5000)
             socket.startHandshake()
@@ -337,6 +344,8 @@ class AndroidTvRemoteV2Client(
             _status.value = ConnectionStatus.NeedsPairing()
 
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            runCatching { pairingAttemptSocket?.close() }
             Log.e(TAG, "Error during pairing initialization: ${e.message}", e)
             closePairingSocket()
             _status.value = ConnectionStatus.Error("Pairing initiation failed: ${e.localizedMessage}")
@@ -390,6 +399,7 @@ class AndroidTvRemoteV2Client(
             }
 
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "Failed to finish pairing: ${e.message}", e)
             closePairingSocket()
             _status.value = ConnectionStatus.Error("Incorrect PIN or pairing failed: ${e.localizedMessage}")
