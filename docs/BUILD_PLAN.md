@@ -63,7 +63,7 @@ The UI must not depend directly on device protocols. Android TV Remote and Cast 
 4. Wire pairing, connection and remote commands into the Compose UI.
 5. Unified device identity and capability-aware UI.
 6. Persisted custom layouts, app shortcuts, tap/long-press actions and per-device profiles.
-7. Floating Remote: explicit overlay permission, drag, edge snapping, compact layout and restore behaviour.
+7. Verify Floating Remote permission flow, foreground-service lifecycle, drag/edge snapping, collapse/expand, and reconnect behaviour.
 8. Keyboard, touchpad, voice and supported system commands.
 9. Compatibility, security, accessibility and battery/network testing.
 10. Test on Galaxy A16/A33 and Chromecast with Google TV 4K/HD; record every result.

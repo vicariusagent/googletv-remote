@@ -23,6 +23,7 @@ class AndroidTvRemoteProvider(
     private val scope: CoroutineScope
 ) : TvRemoteProvider {
     private val appContext = context.applicationContext
+    private val preferences = appContext.getSharedPreferences("pollux_remote_connection", Context.MODE_PRIVATE)
     private val client: IRemoteController = AndroidTvRemoteV2Client(appContext, scope)
     private val mutableState = MutableStateFlow<TvConnectionState>(TvConnectionState.Disconnected)
     override val connectionState: StateFlow<TvConnectionState> = mutableState.asStateFlow()
@@ -58,11 +59,27 @@ class AndroidTvRemoteProvider(
 
     fun release() { client.disconnect() }
 
+    fun reconnectLastDevice() {
+        val host = preferences.getString("last_host", null) ?: return
+        val name = preferences.getString("last_name", "Google TV") ?: "Google TV"
+        val id = preferences.getString("last_id", host) ?: host
+        scope.launch {
+            runCatching {
+                connect(PolluxDevice(id, name, DeviceKind.ANDROID_TV, host))
+            }
+        }
+    }
+
     override suspend fun discover(): List<PolluxDevice> = AndroidTvDiscovery(appContext).discover()
 
     override suspend fun connect(device: PolluxDevice) {
         val host = device.address ?: throw IllegalArgumentException("The selected TV has no network address")
         activeDevice = device
+        preferences.edit()
+            .putString("last_host", host)
+            .putString("last_name", device.name)
+            .putString("last_id", device.id)
+            .apply()
         mutableState.value = TvConnectionState.Connecting(device)
         client.connect(host)
     }
@@ -124,6 +141,7 @@ class AndroidTvRemoteProvider(
 
     override suspend fun disconnect() {
         client.disconnect()
+        preferences.edit().remove("last_host").remove("last_name").remove("last_id").apply()
         activeDevice = null
         mutableState.value = TvConnectionState.Disconnected
     }

@@ -1,5 +1,10 @@
 package io.github.vicariusagent.pollux.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings as SystemSettings
+import io.github.vicariusagent.pollux.floating.FloatingRemoteService
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -39,6 +44,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
 import io.github.vicariusagent.pollux.remote.AndroidTvRemoteProvider
+import io.github.vicariusagent.pollux.remote.RemoteRuntime
 import io.github.vicariusagent.pollux.remote.TvConnectionState
 import io.github.vicariusagent.pollux.model.RemoteCommand
 import io.github.vicariusagent.pollux.cast.GoogleCastMediaProvider
@@ -90,14 +96,10 @@ private data class ShortcutSlot(val name: String, val tap: String, val hold: Str
 @Composable
 fun PolluxApp() {
     val context = LocalContext.current
-    val appScope = rememberCoroutineScope()
-    val remoteProvider = remember(context) { AndroidTvRemoteProvider(context, appScope) }
+    val remoteProvider = remember(context) { RemoteRuntime.get(context) }
     val castProvider = remember(context) { GoogleCastMediaProvider(context) }
-    DisposableEffect(remoteProvider, castProvider) {
-        onDispose {
-            remoteProvider.release()
-            castProvider.release()
-        }
+    DisposableEffect(castProvider) {
+        onDispose { castProvider.release() }
     }
     var destination by remember { mutableStateOf(Destination.Remote) }
     var themeMode by remember { mutableStateOf(ThemeMode.System) }
@@ -702,6 +704,7 @@ private fun SettingsScreen(
     theme: ThemeMode, onTheme: (ThemeMode) -> Unit,
     navigation: String, onNavigation: (String) -> Unit
 ) {
+    val context = LocalContext.current
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Appearance", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text("Theme")
@@ -728,5 +731,20 @@ private fun SettingsScreen(
         }
         Text("Dynamic colour follows your Android system palette where supported.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Floating Remote", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text("Keep a compact remote above other apps. Pollux will ask for overlay access only when you enable it.")
+        Button(onClick = {
+            if (SystemSettings.canDrawOverlays(context)) {
+                context.startForegroundService(
+                    Intent(context, FloatingRemoteService::class.java).setAction(FloatingRemoteService.ACTION_SHOW)
+                )
+            } else {
+                context.startActivity(
+                    Intent(SystemSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                )
+            }
+        }) {
+            Text(if (SystemSettings.canDrawOverlays(context)) "Start Floating Remote" else "Allow overlay access")
+        }
     }
 }

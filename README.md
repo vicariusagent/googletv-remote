@@ -2,7 +2,7 @@
 
 **Pollux** is a free, open-source native Android remote for compatible Google TV and Android TV devices, with Google Cast media controls.
 
-> **Development status: early implementation.** The Android project foundation, Android TV Remote v2 discovery/client protocol, Android Keystore-backed pairing identity, per-TV certificate pinning and Cast Sender SDK integration are in place in the codebase. The pairing PIN dialog and initial remote command UI are now wired to the protocol client. A successful build and physical-device verification are still outstanding. Floating Remote is not yet implemented. App shortcut editing and TV app launch actions are wired but still require physical-device verification.
+> **Development status: early implementation.** The Android project foundation, Android TV Remote v2 discovery/client protocol, Android Keystore-backed pairing identity, per-TV certificate pinning and Cast Sender SDK integration are in place in the codebase. The pairing PIN dialog and initial remote command UI are now wired to the protocol client. A successful build and physical-device verification are still outstanding. Floating Remote now has an opt-in overlay service with drag, edge snapping, collapse/expand and a foreground notification. It still needs physical-device testing. App shortcut editing and TV app launch actions are wired but also need device verification.
 
 ## Product direction
 
