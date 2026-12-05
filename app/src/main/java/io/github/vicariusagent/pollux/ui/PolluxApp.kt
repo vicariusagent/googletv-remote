@@ -304,7 +304,10 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
                         val buffer = ByteArray(maxOf(minimum, 4 * 1024))
                         val packet = ByteArray(20 * 1024)
                         var packetSize = 0
-                        while (currentCoroutineContext().isActive) {
+                        while (
+                            currentCoroutineContext().isActive &&
+                            remoteProvider.connectionState.value is TvConnectionState.Connected
+                        ) {
                             val count = recorder.read(
                                 buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING
                             )
@@ -372,6 +375,10 @@ private fun RemoteScreen(remoteProvider: AndroidTvRemoteProvider, slots: List<Sh
         remoteProvider.voiceEnded.collect {
             stopVoiceCapture()
         }
+    }
+
+    LaunchedEffect(connected) {
+        if (!connected && voiceRecording) stopVoiceCapture()
     }
 
     LaunchedEffect(remoteProvider) {
@@ -677,12 +684,12 @@ private fun DevicesScreen(
     var pairingInProgress by remember { mutableStateOf(false) }
     var castSeekFraction by remember { mutableFloatStateOf(0f) }
     var castSeeking by remember { mutableStateOf(false) }
-    var castVolume by remember { mutableFloatStateOf(0.5f) }
+    var castVolume by remember(castSession?.deviceId) { mutableFloatStateOf(0.5f) }
     LaunchedEffect(castSession?.deviceId, castSession?.positionMs, castSession?.durationMs) {
         if (!castSeeking) {
             val duration = castSession?.durationMs ?: 0L
             castSeekFraction = if (duration > 0L) {
-                ((castSession?.positionMs ?: 0L).toFloat() / duration).coerceIn(0f, 1f)
+                ((castSession?.positionMs ?: 0L).toFloat() / duration.toFloat()).coerceIn(0f, 1f)
             } else 0f
         }
     }
