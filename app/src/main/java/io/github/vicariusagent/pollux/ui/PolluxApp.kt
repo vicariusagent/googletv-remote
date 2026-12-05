@@ -1,6 +1,8 @@
 package io.github.vicariusagent.pollux.ui
 
 import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.Intent
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -661,6 +663,27 @@ private fun DevicesScreen(
     var devices by remember { mutableStateOf(emptyList<io.github.vicariusagent.pollux.model.PolluxDevice>()) }
     val pairingDevice = (remoteState as? TvConnectionState.Pairing)?.device
 
+    fun scanForDevices() {
+        scanning = true
+        scanError = null
+        scope.launch {
+            try {
+                devices = remoteProvider.discover()
+            } catch (error: Exception) {
+                scanError = error.message ?: "Discovery failed"
+            } finally {
+                scanning = false
+            }
+        }
+    }
+
+    val nearbyPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) scanForDevices()
+        else scanError = "Nearby devices permission is needed to discover TVs on your Wi-Fi network."
+    }
+
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
@@ -689,12 +712,12 @@ private fun DevicesScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(onClick = {
-                        scanning = true
-                        scanError = null
-                        scope.launch {
-                            try { devices = remoteProvider.discover() }
-                            catch (error: Exception) { scanError = error.message ?: "Discovery failed" }
-                            finally { scanning = false }
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            context.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            nearbyPermission.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
+                        } else {
+                            scanForDevices()
                         }
                     }, enabled = !scanning) {
                         Text(if (scanning) "Scanning…" else "Scan for TVs")
