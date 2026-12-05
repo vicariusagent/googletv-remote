@@ -139,6 +139,7 @@ class AndroidTvRemoteV2Client(
     private val _voiceEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override val voiceEnded: SharedFlow<Unit> = _voiceEnded.asSharedFlow()
 
+    @Volatile
     private var voiceBegin: CompletableDeferred<Int>? = null
     @Volatile
     private var voiceSessionId: Int? = null
@@ -712,27 +713,30 @@ class AndroidTvRemoteV2Client(
         val pending = CompletableDeferred<Int>()
         voiceBegin = pending
         // KEYCODE_SEARCH asks the TV to open a voice session; it answers with remote_voice_begin.
-        sendKey(RemoteKey.SEARCH)
-        val sessionId = withTimeoutOrNull(VOICE_BEGIN_TIMEOUT_MS) { pending.await() }
-        voiceBegin = null
+        val sessionId = try {
+            sendKey(RemoteKey.SEARCH)
+            withTimeoutOrNull(VOICE_BEGIN_TIMEOUT_MS) { pending.await() }
+        } finally {
+            if (voiceBegin === pending) voiceBegin = null
+        }
         if (sessionId == null) {
             Log.w(TAG, "TV did not open a voice session")
             return null
         }
+        voiceSessionId = sessionId
         sendRaw(RemoteMessage.newBuilder().apply {
             remoteVoiceBegin = RemoteVoiceBegin.newBuilder().setSessionId(sessionId).build()
         }.build())
-        voiceSessionId = sessionId
         Log.i(TAG, "Voice session $sessionId open")
         return sessionId
     }
 
     override fun acceptVoice(sessionId: Int) {
         if (voiceSessionId != null) return
+        voiceSessionId = sessionId
         sendRaw(RemoteMessage.newBuilder().apply {
             remoteVoiceBegin = RemoteVoiceBegin.newBuilder().setSessionId(sessionId).build()
         }.build())
-        voiceSessionId = sessionId
         Log.i(TAG, "Voice session $sessionId accepted")
     }
 
