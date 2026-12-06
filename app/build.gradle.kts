@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.icons)
+    implementation("androidx.compose.material:material-icons-extended")
     implementation(libs.compose.preview)
     implementation(libs.lifecycle.compose)
     implementation(libs.coroutines.android)
