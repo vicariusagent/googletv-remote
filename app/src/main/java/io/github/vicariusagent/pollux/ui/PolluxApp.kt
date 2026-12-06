@@ -38,7 +38,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.TvRemote
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ArrowBack
@@ -183,7 +183,7 @@ fun PolluxApp() {
                 NavigationBar {
                     Destination.entries.forEach { item ->
                         val icon = when (item) {
-                            Destination.Remote -> Icons.Filled.TvRemote
+                            Destination.Remote -> Icons.Outlined.Tv
                             Destination.Devices -> Icons.Outlined.Devices
                             Destination.Apps -> Icons.Outlined.Apps
                             Destination.Customise -> Icons.Outlined.MoreHoriz
